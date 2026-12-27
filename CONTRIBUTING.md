@@ -31,12 +31,13 @@ To add or update an item in the gallery (guide):
 2. Add your `project.json` (extracted or exported) as `gallery/projects/<id>/project.json`.
 3. (Optional) Add the full `*.project.zip` file as `gallery/projects/<id>/<id>.project.zip` if it's a full project.
 4. Add or update the item in `gallery/gallery.json` with:
-    - `id` (slug), `title`, `shortDescription`, `image` (thumbnail path), `author`, `page` (optional), `setup` (path to  `project.json`), and optionally `project` (path to ZIP).
+    - `id` (slug), `title`, `shortDescription`, `image` (thumbnail path), `thumb` (optional, small WebP preview used in the grid; falls back to `image`), `author`, `page` (optional), `setup` (path to  `project.json`), and optionally `project` (path to ZIP).
 5. Open a Pull Request with your changes, or open an Issue with the `zip` attached if you prefer.
 
 Notes:
 - When `project` exists in the JSON item, it will be treated as a "Project" in the app; otherwise it will be treated as a "Preset".
 - Add your project's entry to `gallery/gallery.json` (paths of the image, `setup` and `project` files); the gallery window reads that file.
+- Thumbnails (`thumb`) are optional but recommended: full-size result images are several MB each. Suggested sizes: ~640px wide for covers, ~420px wide for posters (WebP, e.g. `gallery/projects/<id>/<name>.thumb.webp`).
 
 ### 💻 3. Submitting Code
 If you want to get your hands dirty with the source code:
