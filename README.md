@@ -97,6 +97,25 @@ Tip: Numeric controls (range/number) support double‑click to switch input mode
 
 This project includes a `gallery` folder with a structure intended to host gallery content for the web app. To populate it, you can manually copy ZIP files and their `project.json` into `gallery/projects/<id>/` and add an entry for it in `gallery/gallery.json` (title, image, `setup` and `project` paths).
 
+The app's Gallery window currently has 40 ready designs (22 covers, 18 posters), each opening as a preset (`setup`) or as a full project (`project`). Entries can also set `thumb`, a small WebP preview for the grid; see [CONTRIBUTING.md](CONTRIBUTING.md).
+
+**Some of the designs**
+
+<table>
+  <tr>
+    <td align="center"><img src="https://jeffersoncgo.github.io/CoverMaker/gallery/projects/crime-noir/crime.noir.thumb.webp" alt="Crime — Noir" width="240"></td>
+    <td align="center"><img src="https://jeffersoncgo.github.io/CoverMaker/gallery/projects/eighties-synthwave/eighties.synthwave.thumb.webp" alt="80s — Synthwave" width="240"></td>
+    <td align="center"><img src="https://jeffersoncgo.github.io/CoverMaker/gallery/projects/musicals-marquee/musicals.marquee.thumb.webp" alt="Musicals — Marquee" width="240"></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="https://jeffersoncgo.github.io/CoverMaker/gallery/projects/james-bond-gold/james.bond.gold.thumb.webp" alt="James Bond — Gold" width="240"></td>
+    <td align="center"><img src="https://jeffersoncgo.github.io/CoverMaker/gallery/projects/terminator-steel/terminator.steel.thumb.webp" alt="Terminator — Steel" width="240"></td>
+    <td align="center"><img src="https://jeffersoncgo.github.io/CoverMaker/gallery/projects/lord-of-the-rings-gold/lord.of.the.rings.gold.thumb.webp" alt="The Lord of the Rings — Gold" width="240"></td>
+  </tr>
+</table>
+
+First community design: *Movies — Retro TV* by [C0D33X](https://github.com/C0D33X).
+
 
 ### Demo: movies.metal (Metallic Headline)
 ![movies.metal app screenshot](https://jeffersoncgo.github.io/CoverMaker/gallery/projects/movies-metal/movies.metal.app.png)
@@ -159,7 +178,7 @@ Your examples will be featured here and help inspire other users!
 
 ### Text Layer Effects
 
-Create unlimited text layers with professional typography and many built-in text effects (88 in total — the full list with every parameter is in [`docs/EFFECTS-REFERENCE.md`](docs/EFFECTS-REFERENCE.md)). Some of them:
+Create unlimited text layers with professional typography and many built-in text effects (101 in total — the full list with every parameter is in [`docs/EFFECTS-REFERENCE.md`](docs/EFFECTS-REFERENCE.md)). Some of them:
 
 - `opacity` (Opacity)
 - `fade` (Fade)
@@ -307,7 +326,7 @@ Create unlimited text layers with professional typography. Strokes, shadows, 3D 
 
 ---
 
-**Available Text Effects (in-app names — some of them; all 88 in [`docs/EFFECTS-REFERENCE.md`](docs/EFFECTS-REFERENCE.md)):**
+**Available Text Effects (in-app names — some of them; all 101 in [`docs/EFFECTS-REFERENCE.md`](docs/EFFECTS-REFERENCE.md)):**
 
 - `opacity` (Opacity)
 - `fade` (Fade)
@@ -328,6 +347,19 @@ Create unlimited text layers with professional typography. Strokes, shadows, 3D 
 - `paintBrush` (Smudge / Paint Brush)
 - `lightning` (Lightning)
 - `scanLines` (Scanlines)
+- `shine` (Shine) — light on the letters: Glossy (curved sheen), Spotlight (beam from the side of the light), Glint (star sparkles, automatic or placed by hand) and Edge Highlight; every type follows one light direction.
+- `bevelLit` (Bevel (Lit))
+- `surfaceTexture` (Surface Texture)
+- `cracks` (Cracks)
+- `neonTube` (Neon Tube)
+- `ornament` (Ornament)
+- `snowCap` (Snow & Icicles)
+- `stringLights` (String Lights)
+- `rivets` (Nails & Rivets)
+- `halftone` (Halftone Dots)
+- `innerGlow` (Inner Glow)
+- `marqueeBulbs` (Marquee Bulbs)
+- `drips` (Drips)
 
 **Available Image Effects (in-app names):**
 
@@ -347,6 +379,19 @@ Create unlimited text layers with professional typography. Strokes, shadows, 3D 
 - `flip` (Flip horizontal/vertical)
 - `pixelate` (Pixelate)
 - `scanLines` (Scanlines)
+- `band` (Color Band)
+- `colorGlow` (Color Glow)
+- `particles` (Particles)
+- `codeRain` (Code Rain)
+- `frame` (Frame)
+- `tilt` (Tilt)
+- `explosion` (Explosion)
+- `comicBurst` (Comic Burst)
+- `fog` (Fog)
+- `lightRays` (Light Rays)
+- `blinds` (Window Blinds)
+- `speedLines` (Speed Lines)
+- `synthwave` (Synthwave Sun & Grid)
 
 ## 🧱 Technical Architecture
 

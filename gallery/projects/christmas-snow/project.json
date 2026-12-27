@@ -1,0 +1,185 @@
+{
+  "Setup": {
+    "Settings": {
+      "textLayers": [
+        {
+          "font": {
+            "family": "Berkshire Swash",
+            "source": "Google",
+            "weight": "normal",
+            "style": "normal",
+            "size": 400,
+            "color": "#c8141e",
+            "opacity": 1
+          },
+          "position": {
+            "textAlign": "center",
+            "textBaseline": "middle",
+            "x": 0,
+            "y": 10,
+            "rotation": 0
+          },
+          "id": "layer_0",
+          "overlayText": "Christmas",
+          "enabled": true,
+          "fontStyle": "normal normal 400px \"Berkshire Swash\"",
+          "fillStyle": "rgba(200, 20, 30, 1)",
+          "effects": [
+            {
+              "type": "outline",
+              "enabled": true,
+              "params": {
+                "color": "#c8141e",
+                "thickness": 5,
+                "globalOpacity": 1
+              }
+            },
+            {
+              "type": "gradient",
+              "enabled": true,
+              "params": {
+                "color1": "#f23038",
+                "color2": "#8a0710",
+                "angle": 90,
+                "opacity": 1,
+                "globalOpacity": 1
+              }
+            },
+            {
+              "type": "bevelLit",
+              "enabled": true,
+              "params": {
+                "profile": "Round",
+                "width": 17,
+                "depth": 1.2,
+                "smoothness": 2,
+                "angle": 330,
+                "elevation": 45,
+                "highlight": "#ffc8c8",
+                "highlightStrength": 0.8,
+                "shadow": "#3a0004",
+                "shadowStrength": 0.9,
+                "gloss": 0.9,
+                "globalOpacity": 1
+              }
+            },
+            {
+              "type": "extrude",
+              "enabled": true,
+              "params": {
+                "depth": 16,
+                "angle": 80,
+                "color": "#4a0408",
+                "fade": 0,
+                "globalOpacity": 1
+              }
+            },
+            {
+              "type": "snowCap",
+              "enabled": true,
+              "params": {
+                "thickness": 20,
+                "overlap": 0.45,
+                "roughness": 0.6,
+                "color": "#ffffff",
+                "shade": "#8fb4d8",
+                "icicles": 0.45,
+                "icicleLength": 42,
+                "seed": 3,
+                "globalOpacity": 1
+              }
+            },
+            {
+              "type": "longShadow",
+              "enabled": true,
+              "params": {
+                "color": "#000000",
+                "blur": 20,
+                "length": 16,
+                "angle": 80,
+                "opacity": 0.8,
+                "globalOpacity": 1
+              }
+            },
+            {
+              "type": "stringLights",
+              "enabled": true,
+              "params": {
+                "colors": "One Color",
+                "color": "#ffc65a",
+                "count": 30,
+                "size": 9,
+                "glow": 1.2,
+                "sag": 46,
+                "waves": 6,
+                "offsetY": 40,
+                "wire": "#1d2a18",
+                "seed": 2,
+                "globalOpacity": 1
+              }
+            }
+          ]
+        }
+      ],
+      "canvas": {
+        "type": "line",
+        "format": "cover",
+        "composite": {
+          "type": "framedGrid",
+          "params": {
+            "salt": 1
+          },
+          "enabled": true
+        },
+        "effects": [
+          {
+            "type": "contrast",
+            "enabled": true,
+            "params": {
+              "amount": 1.05
+            }
+          },
+          {
+            "type": "colorGlow",
+            "enabled": true,
+            "params": {
+              "color": "#ffb45a",
+              "posY": 50,
+              "width": 110,
+              "height": 50,
+              "opacity": 0.35
+            }
+          },
+          {
+            "type": "vignette",
+            "enabled": true,
+            "params": {
+              "intensity": 0.3
+            }
+          },
+          {
+            "type": "particles",
+            "enabled": true,
+            "params": {
+              "kind": "Snow",
+              "color": "#ffffff",
+              "count": 330,
+              "size": 7,
+              "opacity": 0.95,
+              "seed": 5
+            }
+          }
+        ]
+      }
+    }
+  },
+  "imageSlots": [
+    "placeholder",
+    "placeholder",
+    "placeholder",
+    "placeholder",
+    "placeholder",
+    "placeholder",
+    "placeholder"
+  ]
+}

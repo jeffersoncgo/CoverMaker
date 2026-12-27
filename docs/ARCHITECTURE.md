@@ -126,8 +126,10 @@ drawComposite(signal)
 - Step functions receive the registry **key** (not the definition object) and the previous step's canvas, and clone
   inside the step: a reused step does not copy the canvas again and never changes another step's stored result.
 - Values that change the image without appearing in the parameters go in as an extra argument, only for the hash:
-  `backgroundColor` for the background and `document.fonts.check(fontStyle)` for text (redraws when a web font finishes
-  loading).
+  `backgroundColor` for the background and, for text, `loadedFontFaces(layer.font?.family)` (the faces of the family that
+  are loaded right now, in `js/drawing.js`), so a layer drawn with a fallback font is redrawn when the real face arrives.
+  `document.fonts.check()` is not used: it answers true for a family whose stylesheet has not arrived yet. `js/app.js`
+  also redraws on the `document.fonts` `loadingdone` event.
 - `runStep` throws `AbortError` if the `signal` is already aborted, before touching the shared index/cache;
   `drawCompositeImage`, `applyComposite`, `applyImageEffects` and `drawCompositeText` rethrow the `AbortError` (other
   errors are still logged and the pipeline goes on). The `Controller` resolves the aborted call with `undefined`.
@@ -271,16 +273,21 @@ quality lives in `Setup.Export.Project.Images.quality` (`jpegQuality` is only re
   "id": "war-metal",
   "title": "War — Metal",
   "shortDescription": "…",
-  "image": "gallery/projects/war-metal/war.metal.result.png",   // thumbnail
+  "image": "gallery/projects/war-metal/war.metal.result.png",   // full-size result (also shown in the details modal)
+  "thumb": "gallery/projects/war-metal/war.metal.thumb.webp",    // optional small WebP preview for the grid; falls back to image (~640 px wide covers, ~420 px posters)
   "type": "cover",            // groups the cards (poster, cover, …)
   "author": "jeffersoncgo",
   "page": "https://github.com/…",                               // author link
-  "setup": "gallery/projects/war-metal/project.json",           // "Use Json" button
-  "project": "gallery/projects/war-metal/war.metal.project.zip"  // "Use Full Project" button (optional)
+  "setup": "gallery/projects/war-metal/project.json",           // "Apply style only" button
+  "project": "gallery/projects/war-metal/war.metal.project.zip" // "Open full project" button (optional)
 }]
 ```
 
-The window groups by `type`, searches by title/author/description and opens a modal with both import modes.
+The window has a search box (debounced; matches title, author and short description), filter buttons for All and one
+per `type` (each with its count, state in `aria-pressed`) and groups the cards by `type` (covers first, then posters,
+others alphabetically). Cards show `thumb` (or `image`). Clicking a card opens a details modal with the full image,
+description and author link, and two import buttons: "Apply style only" (`setup`, layout and effects, keeps your
+images) and "Open full project" (`project`, also the author's images).
 
 ## 9. Jellyfin integration (`jellyfin.js` + `jellyfin_ui.js`)
 
@@ -384,7 +391,7 @@ The **Clean Saved Memory** button calls `memory.reset()`, `jellyfin.cleanDb()` (
 ## 13. Tests
 
 - `tests/unit.test.js` (Node 20+, no dependencies): `node --test "tests/*.test.js"`. Syntax of every script, gallery
-  paths, effect registries (no duplicate key, valid parameters), font variants map, face choice, `Jellyfin` class
+  paths, effect registries (no duplicate key, valid parameters), font variants map, face choice, `loadedFontFaces` (text cache after late fonts), `Jellyfin` class
   helpers and, with the repositories side by side, whether the content-recommender copies are identical. Runs in CI
   before the deploy (`.github/workflows/static.yml`: `deploy` depends on `test`).
 - `tests/browser/` (Playwright, manual): e2e of 42 flows, visual reference, pipeline, login against the mock Jellyfin,

@@ -66,6 +66,26 @@ test('effect registries: every entry has a name, an apply function and valid par
   assert.deepEqual(problems, []);
 });
 
+test('shine helpers: distance to the border and one shape per letter', () => {
+  const ctx = sandbox();
+  load(ctx, 'js/textEffects.js');
+  const { dist, blur, shapes } = vm.runInContext('({ dist: insideDistanceMap, blur: boxBlurMap, shapes: findTextShapes })', ctx);
+  // 40×20 map with two 12×12 squares
+  const w = 40, h = 20, alpha = new Uint8Array(w * h);
+  for (const x0 of [4, 24]) for (let y = 4; y < 16; y++) for (let x = x0; x < x0 + 12; x++) alpha[y * w + x] = 255;
+  const d = dist(alpha, w, h);
+  assert.equal(d[0], 0);
+  assert.equal(d[10 * w + 4], 0.5);  // first pixel inside
+  assert.equal(d[10 * w + 9], 5.5);  // sixth pixel
+  assert.equal(dist(new Uint8Array(9).fill(255), 3, 3)[4], 1.5); // the map border counts as transparent
+  const split = shapes(alpha, w, h, true);
+  assert.equal(split.boxes.length, 3); // whole text + two squares
+  assert.notEqual(split.labels[10 * w + 9], split.labels[10 * w + 29]);
+  assert.equal(split.boxes[1].area, 144);
+  assert.equal(shapes(alpha, w, h, false).boxes.length, 1);
+  assert.ok(blur(new Float32Array(w * h).fill(3), w, h, 4).every(v => Math.abs(v - 3) < 1e-4));
+});
+
 test('Google Fonts variants map matches the font list', () => {
   const list = JSON.parse(read('fonts/google-fonts.json'));
   const variants = JSON.parse(read('fonts/google-fonts-variants.json'));
@@ -90,6 +110,22 @@ test('chooseFontVariant picks the face the browser would use, and nothing for re
   assert.equal(plain(choose('100,300,400', 100, 0)), '100');
   assert.equal(plain(choose('300,400', 100, 0)), '300');         // lightest available
   assert.equal(plain(choose('400,400i', 400, 1)), '400i');
+});
+
+test('loadedFontFaces changes when a face arrives, so a layer drawn with a fallback font is redrawn', () => {
+  const faces = [];
+  const ctx = vm.createContext({ document: { fonts: faces } });
+  vm.runInContext(read('js/drawing.js').match(/function loadedFontFaces[\s\S]*?\r?\n}/)[0], ctx);
+  const face = (weight, status = 'loaded') => ({ family: '"Fredoka"', style: 'normal', weight, unicodeRange: 'U+0-FF', status });
+  const seen = [ctx.loadedFontFaces('Fredoka')];
+  faces.push(face('400', 'loading'));
+  assert.equal(ctx.loadedFontFaces('Fredoka'), seen[0], 'a face still loading does not count');
+  faces[0].status = 'loaded';
+  seen.push(ctx.loadedFontFaces('Fredoka'));
+  faces.push(face('700'));
+  seen.push(ctx.loadedFontFaces('Fredoka'));
+  assert.equal(new Set(seen).size, 3, 'nothing, regular, and regular + bold are three different states');
+  assert.equal(ctx.loadedFontFaces('Bangers'), '');
 });
 
 test('Jellyfin helpers: server address, ids, saved session and isPlayed', () => {

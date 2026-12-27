@@ -55,20 +55,21 @@
       <button class="closeBtn">×</button>
     </div>
     <div class="content">
-      <div class="gallery-contribute">
-        <a href="https://github.com/jeffersoncgo/CoverMaker?tab=contributing-ov-file" target="_blank" rel="noopener noreferrer">
+      <div class="gallery-toolbar">
+        <div class="gallery-search">
+          <i class="fa-solid fa-magnifying-glass gallery-search-icon"></i>
+          <input id="gallerySearch" type="search" placeholder="Search by title, author or description" aria-label="Search gallery" autocomplete="off" />
+          <button id="gallerySearchClear" class="icon-button" title="Clear search" aria-label="Clear search"><i class="fa-solid fa-xmark"></i></button>
+        </div>
+        <div class="gallery-filters" id="galleryFilters" role="group" aria-label="Filter by type">
+          <!-- Filters will be injected here by js/gallery.js -->
+        </div>
+        <a class="gallery-contribute" href="https://github.com/jeffersoncgo/CoverMaker?tab=contributing-ov-file" target="_blank" rel="noopener noreferrer" title="Help the gallery grow: share your setups and projects">
           <i class="fa-brands fa-github"></i>
-          <span class="contribute-text">Contribute with our gallery</span>
-          <span class="contribute-sub">Help us grow – add your setups and projects</span>
+          <span>Share your design</span>
         </a>
       </div>
-      <div class="gallery-controls">
-        <div class="gallery-search">
-          <input id="gallerySearch" type="search" placeholder="Search by title, author or description" aria-label="Search gallery" autocomplete="off" />
-          <button id="gallerySearchClear" class="icon-button" title="Clear search"><i class="fa-solid fa-xmark"></i></button>
-        </div>
-      </div>
-      <div class="field checkbox gallery-groups" id="galleryGroupsContainer">
+      <div class="gallery-groups" id="galleryGroupsContainer">
         <!-- Groups will be injected here by js/gallery.js -->
         <div id="galleryNoResults" class="no-results" style="display:none;">No results found</div>
       </div>
@@ -78,24 +79,25 @@
   <!-- Gallery Modal -->
   <div id="galleryModal" class="gallery-modal" style="display: none;">
     <div class="gallery-modal-overlay" onclick="closeGalleryModal()"></div>
-    <div class="gallery-modal-content">
-      <button class="gallery-modal-close" onclick="closeGalleryModal()">×</button>
+    <div class="gallery-modal-content" role="dialog" aria-modal="true" aria-labelledby="galleryModalTitle">
+      <button class="gallery-modal-close" onclick="closeGalleryModal()" aria-label="Close">×</button>
       <div class="gallery-modal-body">
         <div class="gallery-modal-image-container">
           <img class="gallery-modal-image" src="" alt="" />
         </div>
         <div class="gallery-modal-info">
-          <h3 class="gallery-modal-title"></h3>
-          <p class="gallery-modal-description"></p>
+          <span class="gallery-modal-type"></span>
+          <h3 class="gallery-modal-title" id="galleryModalTitle"></h3>
           <div class="gallery-modal-author">
-            <span></span>
-            <a href="#" target="_blank" rel="noopener noreferrer" title="Open author page">
+            by <span></span>
+            <a href="#" target="_blank" rel="noopener noreferrer" title="Open author page" aria-label="Open author page">
               <i class="fa-solid fa-up-right-from-square"></i>
             </a>
           </div>
+          <p class="gallery-modal-description"></p>
           <div class="gallery-modal-actions">
-            <button class="button gallery-modal-setup-btn">Use Json</button>
-            <button class="button gallery-modal-project-btn">Use Full Project</button>
+            <button class="button gallery-modal-project-btn">Open full project<small>Layout, effects and the author's images</small></button>
+            <button class="button gallery-modal-setup-btn">Apply style only<small>Layout and effects, keeps your images</small></button>
           </div>
         </div>
       </div>

@@ -1,0 +1,248 @@
+{
+  "Setup": {
+    "Settings": {
+      "textLayers": [
+        {
+          "font": {
+            "family": "Bowlby One",
+            "source": "Google",
+            "weight": "normal",
+            "style": "normal",
+            "size": 330,
+            "color": "#8a9a6a",
+            "opacity": 1
+          },
+          "position": {
+            "textAlign": "center",
+            "textBaseline": "middle",
+            "x": 0,
+            "y": -20,
+            "rotation": 0
+          },
+          "id": "layer_0",
+          "overlayText": "ZOMBIES",
+          "enabled": true,
+          "fontStyle": "normal normal 330px \"Bowlby One\"",
+          "fillStyle": "rgba(138, 154, 106, 1)",
+          "effects": [
+            {
+              "type": "gradient",
+              "enabled": true,
+              "params": {
+                "color1": "#c0cc98",
+                "color2": "#4a5a34",
+                "angle": 90,
+                "opacity": 1,
+                "globalOpacity": 1
+              }
+            },
+            {
+              "type": "surfaceTexture",
+              "enabled": true,
+              "params": {
+                "material": "Worn Patches",
+                "scale": 46,
+                "contrast": 0.8,
+                "relief": 0.7,
+                "angle": 325,
+                "color": "#3a2a1a",
+                "amount": 0.55,
+                "seed": 7,
+                "globalOpacity": 1
+              }
+            },
+            {
+              "type": "cracks",
+              "enabled": true,
+              "params": {
+                "count": 3,
+                "length": 0.7,
+                "width": 7,
+                "branches": 0.5,
+                "chips": 0.7,
+                "color": "#1a0c08",
+                "edgeColor": "#d8e0b0",
+                "edgeStrength": 0.4,
+                "angle": 325,
+                "glow": 0,
+                "glowColor": "#ff4a00",
+                "seed": 5,
+                "globalOpacity": 1
+              }
+            },
+            {
+              "type": "bevelLit",
+              "enabled": true,
+              "params": {
+                "profile": "Round",
+                "width": 12,
+                "depth": 1.4,
+                "smoothness": 1,
+                "angle": 330,
+                "elevation": 42,
+                "highlight": "#eaf2c8",
+                "highlightStrength": 0.7,
+                "shadow": "#0a1004",
+                "shadowStrength": 1,
+                "gloss": 0.3,
+                "globalOpacity": 1
+              }
+            },
+            {
+              "type": "outline",
+              "enabled": true,
+              "params": {
+                "color": "#0c1006",
+                "thickness": 7,
+                "globalOpacity": 1
+              }
+            },
+            {
+              "type": "extrude",
+              "enabled": true,
+              "params": {
+                "depth": 18,
+                "angle": 85,
+                "color": "#0a0c06",
+                "fade": 0,
+                "globalOpacity": 1
+              }
+            },
+            {
+              "type": "drips",
+              "enabled": true,
+              "params": {
+                "color": "#9a0808",
+                "coat": 0.3,
+                "amount": 0.7,
+                "length": 110,
+                "width": 17,
+                "gloss": 0.8,
+                "seed": 6,
+                "globalOpacity": 1
+              }
+            },
+            {
+              "type": "longShadow",
+              "enabled": true,
+              "params": {
+                "color": "#000000",
+                "blur": 20,
+                "length": 18,
+                "angle": 80,
+                "opacity": 0.85,
+                "globalOpacity": 1
+              }
+            }
+          ]
+        }
+      ],
+      "canvas": {
+        "type": "line",
+        "format": "cover",
+        "composite": {
+          "type": "grid",
+          "params": {
+            "baseScale": 1,
+            "spacing": 6
+          },
+          "enabled": true
+        },
+        "effects": [
+          {
+            "type": "tilt",
+            "enabled": true,
+            "params": {
+              "angle": 5,
+              "zoom": 1.2
+            }
+          },
+          {
+            "type": "grayscale",
+            "enabled": true,
+            "params": {
+              "amount": 0.45
+            }
+          },
+          {
+            "type": "brightness",
+            "enabled": true,
+            "params": {
+              "amount": 1.2
+            }
+          },
+          {
+            "type": "contrast",
+            "enabled": true,
+            "params": {
+              "amount": 1.15
+            }
+          },
+          {
+            "type": "colorGlow",
+            "enabled": true,
+            "params": {
+              "color": "#6a8a2a",
+              "posY": 50,
+              "width": 130,
+              "height": 80,
+              "opacity": 0.35
+            }
+          },
+          {
+            "type": "band",
+            "enabled": true,
+            "params": {
+              "color": "#050604",
+              "position": 52,
+              "size": 22,
+              "fade": 26,
+              "opacity": 0.75
+            }
+          },
+          {
+            "type": "fog",
+            "enabled": true,
+            "params": {
+              "color": "#8a9a6a",
+              "position": 98,
+              "height": 60,
+              "density": 0.7,
+              "opacity": 0.65,
+              "seed": 5
+            }
+          },
+          {
+            "type": "particles",
+            "enabled": true,
+            "params": {
+              "kind": "Dust",
+              "color": "#c0c89a",
+              "count": 140,
+              "size": 4,
+              "opacity": 0.5,
+              "seed": 4
+            }
+          },
+          {
+            "type": "vignette",
+            "enabled": true,
+            "params": {
+              "intensity": 0.7
+            }
+          }
+        ]
+      }
+    }
+  },
+  "imageSlots": [
+    "placeholder",
+    "placeholder",
+    "placeholder",
+    "placeholder",
+    "placeholder",
+    "placeholder",
+    "placeholder",
+    "placeholder"
+  ]
+}
