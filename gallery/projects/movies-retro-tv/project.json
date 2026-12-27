@@ -1,0 +1,159 @@
+{
+  "Setup": {
+    "Settings": {
+      "textLayers": [
+        {
+          "font": {
+            "family": "Bebas Neue",
+            "source": "Google",
+            "weight": "lighter",
+            "style": "normal",
+            "size": 350,
+            "color": "#1d2534",
+            "opacity": 1
+          },
+          "position": {
+            "textAlign": "center",
+            "textBaseline": "top",
+            "x": 0,
+            "y": 60,
+            "rotation": 0
+          },
+          "id": "layer_0",
+          "overlayText": "MOVIES",
+          "enabled": true,
+          "fontStyle": "normal lighter 350px \"Bebas Neue\"",
+          "fillStyle": "rgba(29, 37, 52, 1)",
+          "effects": [
+            {
+              "type": "outline",
+              "enabled": true,
+              "params": {
+                "color": "#ffffff",
+                "thickness": 12,
+                "globalOpacity": 1
+              }
+            },
+            {
+              "type": "longShadow",
+              "enabled": true,
+              "params": {
+                "color": "#1d2534",
+                "blur": 0,
+                "length": 49,
+                "angle": 45,
+                "opacity": 1,
+                "globalOpacity": 1
+              }
+            },
+            {
+              "type": "outerGlow",
+              "enabled": true,
+              "params": {
+                "color": "#7c9ddf",
+                "distance": 32,
+                "intensity": 0.6,
+                "globalOpacity": 1
+              }
+            },
+            {
+              "type": "chromatic",
+              "enabled": true,
+              "params": {
+                "amount": 5,
+                "angle": 36,
+                "globalOpacity": 1
+              }
+            },
+            {
+              "type": "scanLines",
+              "enabled": true,
+              "params": {
+                "opacity": 0.42,
+                "density": 9,
+                "globalOpacity": 1
+              }
+            },
+            {
+              "type": "arch",
+              "enabled": true,
+              "params": {
+                "curve": 22,
+                "offsetY": 0,
+                "globalOpacity": 1
+              }
+            }
+          ]
+        }
+      ],
+      "canvas": {
+        "type": "mosaic",
+        "format": "cover",
+        "opacity": 0,
+        "overlayColorStart": "#000000",
+        "overlayColorStartRGB": {
+          "r": 0,
+          "g": 0,
+          "b": 0
+        },
+        "overlayColorEnd": "#000000",
+        "overlayColorEndRGB": {
+          "r": 0,
+          "g": 0,
+          "b": 0
+        },
+        "overlayOpacityStart": 0.1,
+        "overlayOpacityEnd": 0.4,
+        "reflectionDistance": 0.7,
+        "reflectionScale": 0.8,
+        "baseScale": 1.4,
+        "blurAmount": 5,
+        "spacing": 1,
+        "salt": 3,
+        "composite": {
+          "type": "mosaic",
+          "params": {
+            "spacing": 3,
+            "salt": 1
+          },
+          "enabled": true
+        },
+        "effects": [
+          {
+            "type": "vignette",
+            "params": {
+              "intensity": 0.5
+            },
+            "enabled": true
+          },
+          {
+            "type": "overlay",
+            "params": {
+              "startColor": "#000000",
+              "startOpacity": 0.05,
+              "endColor": "#000000",
+              "endOpacity": 0.14
+            },
+            "enabled": true
+          },
+          {
+            "type": "scanLines",
+            "params": {
+              "opacity": 0.53,
+              "density": 10
+            },
+            "enabled": true
+          }
+        ]
+      }
+    }
+  },
+  "imageSlots": [
+    "placeholder",
+    "placeholder",
+    "placeholder",
+    "placeholder",
+    "placeholder",
+    "placeholder"
+  ]
+}

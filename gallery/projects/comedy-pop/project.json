@@ -1,0 +1,151 @@
+{
+  "Setup": {
+    "Settings": {
+      "textLayers": [
+        {
+          "font": {
+            "family": "Bangers",
+            "source": "Google",
+            "weight": "normal",
+            "style": "normal",
+            "size": 440,
+            "color": "#ffd21a",
+            "opacity": 1
+          },
+          "position": {
+            "textAlign": "center",
+            "textBaseline": "middle",
+            "x": 0,
+            "y": 0,
+            "rotation": -10
+          },
+          "id": "layer_0",
+          "overlayText": "COMEDY",
+          "enabled": true,
+          "fontStyle": "normal normal 440px \"Bangers\"",
+          "fillStyle": "rgba(255, 210, 26, 1)",
+          "effects": [
+            {
+              "type": "gradient",
+              "enabled": true,
+              "params": {
+                "color1": "#ffe52a",
+                "color2": "#ffa000",
+                "angle": 90,
+                "opacity": 1,
+                "globalOpacity": 1
+              }
+            },
+            {
+              "type": "halftone",
+              "enabled": true,
+              "params": {
+                "color": "#ff5a14",
+                "spacing": 14,
+                "size": 1.05,
+                "reach": 0.8,
+                "from": "Bottom",
+                "angle": 45,
+                "opacity": 0.9,
+                "globalOpacity": 1
+              }
+            },
+            {
+              "type": "bevelLit",
+              "enabled": true,
+              "params": {
+                "profile": "Round",
+                "width": 9,
+                "depth": 1,
+                "smoothness": 1,
+                "angle": 330,
+                "elevation": 45,
+                "highlight": "#fffbd0",
+                "highlightStrength": 0.9,
+                "shadow": "#c84a00",
+                "shadowStrength": 0.4,
+                "gloss": 0.4,
+                "globalOpacity": 1
+              }
+            },
+            {
+              "type": "outline",
+              "enabled": true,
+              "params": {
+                "color": "#14100c",
+                "thickness": 11,
+                "globalOpacity": 1
+              }
+            },
+            {
+              "type": "extrude",
+              "enabled": true,
+              "params": {
+                "depth": 34,
+                "angle": 55,
+                "color": "#c4182a",
+                "fade": 0,
+                "globalOpacity": 1
+              }
+            },
+            {
+              "type": "outline",
+              "enabled": true,
+              "params": {
+                "color": "#14100c",
+                "thickness": 7,
+                "globalOpacity": 1
+              }
+            }
+          ]
+        }
+      ],
+      "canvas": {
+        "type": "line",
+        "format": "cover",
+        "composite": {
+          "type": "sidePanels",
+          "params": {
+            "width": 33,
+            "slant": 9,
+            "gap": 12,
+            "gapColor": "#ffffff",
+            "line": 4,
+            "color1": "#ff8a1a",
+            "color2": "#e0341a",
+            "rays": 28
+          },
+          "enabled": true
+        },
+        "effects": [
+          {
+            "type": "saturate",
+            "enabled": true,
+            "params": {
+              "amount": 1.15
+            }
+          },
+          {
+            "type": "comicBurst",
+            "enabled": true,
+            "params": {
+              "width": 78,
+              "height": 92,
+              "seed": 4,
+              "spike": 0.22,
+              "points": 20
+            }
+          }
+        ]
+      }
+    }
+  },
+  "imageSlots": [
+    "placeholder",
+    "placeholder",
+    "placeholder",
+    "placeholder",
+    "placeholder",
+    "placeholder"
+  ]
+}

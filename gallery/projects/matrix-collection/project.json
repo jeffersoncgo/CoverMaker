@@ -1,0 +1,228 @@
+{
+  "Setup": {
+    "Settings": {
+      "textLayers": [
+        {
+          "font": {
+            "family": "Orbitron",
+            "source": "Google",
+            "weight": "bold",
+            "style": "normal",
+            "size": 210,
+            "color": "#0b2a18",
+            "opacity": 0.9
+          },
+          "position": {
+            "textAlign": "center",
+            "textBaseline": "middle",
+            "x": 0,
+            "y": -34,
+            "rotation": 0
+          },
+          "id": "layer_0",
+          "overlayText": "MATRIX",
+          "enabled": true,
+          "fontStyle": "normal bold 210px \"Orbitron\"",
+          "fillStyle": "rgba(11, 42, 24, 0.9)",
+          "effects": [
+            {
+              "type": "gradient",
+              "enabled": true,
+              "params": {
+                "color1": "#1d4a35",
+                "color2": "#05140c",
+                "angle": 90,
+                "opacity": 1,
+                "globalOpacity": 1
+              }
+            },
+            {
+              "type": "bevelLit",
+              "enabled": true,
+              "params": {
+                "profile": "Chisel",
+                "width": 14,
+                "depth": 1.1,
+                "smoothness": 1,
+                "angle": 340,
+                "elevation": 42,
+                "highlight": "#8dffc0",
+                "highlightStrength": 0.45,
+                "shadow": "#010603",
+                "shadowStrength": 1,
+                "gloss": 0.4,
+                "globalOpacity": 1
+              }
+            },
+            {
+              "type": "neonTube",
+              "enabled": true,
+              "params": {
+                "shape": "Line",
+                "inset": 0,
+                "width": 4,
+                "color": "#22a656",
+                "core": "#7df0a6",
+                "glow": 14,
+                "glowStrength": 0.7,
+                "opacity": 1,
+                "globalOpacity": 1
+              }
+            },
+            {
+              "type": "longShadow",
+              "enabled": true,
+              "params": {
+                "color": "#000000",
+                "blur": 14,
+                "length": 8,
+                "angle": 90,
+                "opacity": 0.8,
+                "globalOpacity": 1
+              }
+            },
+            {
+              "type": "ornament",
+              "enabled": true,
+              "params": {
+                "style": "Light Streak",
+                "color": "#3dff8b",
+                "length": 120,
+                "gap": 24,
+                "thickness": 3.5,
+                "offsetY": 52,
+                "glow": 12,
+                "opacity": 1,
+                "behind": true,
+                "globalOpacity": 1
+              }
+            }
+          ]
+        },
+        {
+          "font": {
+            "family": "Orbitron",
+            "source": "Google",
+            "weight": "bold",
+            "style": "normal",
+            "size": 46,
+            "color": "#9df5bd",
+            "opacity": 1
+          },
+          "position": {
+            "textAlign": "center",
+            "textBaseline": "middle",
+            "x": 0,
+            "y": 104,
+            "rotation": 0
+          },
+          "id": "layer_1",
+          "overlayText": "C O L L E C T I O N",
+          "enabled": true,
+          "fontStyle": "normal bold 46px \"Orbitron\"",
+          "fillStyle": "rgba(157, 245, 189, 1)",
+          "effects": [
+            {
+              "type": "ornament",
+              "enabled": true,
+              "params": {
+                "style": "Tech Frame",
+                "color": "#2fc46a",
+                "length": 120,
+                "gap": 24,
+                "thickness": 2.5,
+                "offsetY": 0,
+                "glow": 8,
+                "opacity": 1,
+                "behind": false,
+                "globalOpacity": 1
+              }
+            }
+          ]
+        }
+      ],
+      "canvas": {
+        "type": "grid",
+        "format": "poster",
+        "composite": {
+          "type": "grid",
+          "params": {
+            "baseScale": 1,
+            "spacing": 4
+          },
+          "enabled": true
+        },
+        "effects": [
+          {
+            "type": "contrast",
+            "enabled": true,
+            "params": {
+              "amount": 1.12
+            }
+          },
+          {
+            "type": "colorGlow",
+            "enabled": true,
+            "params": {
+              "color": "#0b7a3c",
+              "posX": 50,
+              "posY": 85,
+              "width": 190,
+              "height": 90,
+              "opacity": 0.6,
+              "blend": "Overlay"
+            }
+          },
+          {
+            "type": "codeRain",
+            "enabled": true,
+            "params": {
+              "color": "#19e36b",
+              "size": 15,
+              "density": 0.75,
+              "from": 46,
+              "to": 100,
+              "opacity": 0.6,
+              "seed": 3
+            }
+          },
+          {
+            "type": "band",
+            "enabled": true,
+            "params": {
+              "color": "#020805",
+              "position": 51.5,
+              "size": 11,
+              "fade": 11,
+              "opacity": 0.98
+            }
+          },
+          {
+            "type": "colorGlow",
+            "enabled": true,
+            "params": {
+              "color": "#0c5a2c",
+              "posY": 50,
+              "width": 140,
+              "height": 24,
+              "opacity": 0.6
+            }
+          },
+          {
+            "type": "vignette",
+            "enabled": true,
+            "params": {
+              "intensity": 0.6
+            }
+          }
+        ]
+      }
+    }
+  },
+  "imageSlots": [
+    "placeholder",
+    "placeholder",
+    "placeholder",
+    "placeholder"
+  ]
+}
