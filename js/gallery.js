@@ -13,6 +13,27 @@ async function fetchGalleryItems() {
 
 // Keep gallery items in memory for search / filtering
 let _galleryItemsCache = [];
+let _galleryQuery = '';
+let _galleryTypeFilter = 'all';
+
+// Known types first, anything else alphabetically after them
+const GALLERY_TYPE_ORDER = ['cover', 'poster'];
+
+function galleryTypeOf(item) {
+  return (item.type || 'other').toLowerCase();
+}
+
+function galleryTypeLabel(type) {
+  return type.charAt(0).toUpperCase() + type.slice(1);
+}
+
+function sortGalleryTypes(types) {
+  const rank = t => {
+    const i = GALLERY_TYPE_ORDER.indexOf(t);
+    return i === -1 ? GALLERY_TYPE_ORDER.length : i;
+  };
+  return [...types].sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
+}
 
 function debounce(fn, wait) {
   let timer = null;
@@ -24,29 +45,53 @@ function debounce(fn, wait) {
 
 function makeGalleryCard(item) {
   const el = document.createElement('div');
-  el.className = 'gallery-card poster';
+  el.className = `gallery-card gallery-card--${galleryTypeOf(item)}`;
   el.dataset.itemId = item.id || '';
+  el.tabIndex = 0;
+  el.setAttribute('role', 'button');
+  el.setAttribute('aria-label', `${item.title || 'Gallery item'}${item.author ? ` by ${item.author}` : ''}`);
+
+  const thumb = document.createElement('div');
+  thumb.className = 'gallery-card-thumb';
 
   const img = document.createElement('img');
   img.className = 'preview';
-  img.src = item.image || '';
+  img.src = item.thumb || item.image || '';
   img.loading = 'lazy';
-  img.alt = item.title || '';
-  
-  // const title = document.createElement('div');
-  // title.className = 'card-title';
-  // title.textContent = item.title || '';
-  
-  el.appendChild(img);
-  // el.appendChild(title);
-  
-  // Open modal on click and handle selection
-  el.addEventListener('click', () => {
-    // Remove selected class from all other cards
+  img.alt = '';
+  thumb.appendChild(img);
+
+  const meta = document.createElement('div');
+  meta.className = 'gallery-card-meta';
+
+  const title = document.createElement('span');
+  title.className = 'gallery-card-title';
+  title.textContent = item.title || '';
+  title.title = item.title || '';
+  meta.appendChild(title);
+
+  if (item.author) {
+    const author = document.createElement('span');
+    author.className = 'gallery-card-author';
+    author.textContent = `by ${item.author}`;
+    meta.appendChild(author);
+  }
+
+  el.appendChild(thumb);
+  el.appendChild(meta);
+
+  // Open modal on click / keyboard and handle selection
+  const open = () => {
     document.querySelectorAll('.gallery-card.selected').forEach(card => card.classList.remove('selected'));
-    // Add to this one
     el.classList.add('selected');
     openGalleryModal(item);
+  };
+  el.addEventListener('click', open);
+  el.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      open();
+    }
   });
 
   return el;
@@ -66,9 +111,12 @@ function openGalleryModal(item) {
   const setupBtn = modal.querySelector('.gallery-modal-setup-btn');
   const projectBtn = modal.querySelector('.gallery-modal-project-btn');
   
+  const modalType = modal.querySelector('.gallery-modal-type');
+  if (modalType) modalType.textContent = galleryTypeLabel(galleryTypeOf(item));
+
   if (modalImg) {
     modalImg.src = item.image || '';
-    modalImg.style.cursor = 'pointer';
+    modalImg.alt = item.title || '';
     modalImg.title = 'Click to open full image';
     modalImg.onclick = () => {
       if (item.image) window.open(item.image, '_blank');
@@ -229,7 +277,55 @@ function renderGalleryItems(items, containerId) {
 async function renderGallery() {
   const items = await fetchGalleryItems();
   _galleryItemsCache = items; // cache for search
-  renderGroupedGallery(items);
+  renderGalleryFilters(items);
+  applyGalleryFilters();
+}
+
+function renderGalleryFilters(items) {
+  const container = document.getElementById('galleryFilters');
+  if (!container) return;
+  container.innerHTML = '';
+
+  const counts = {};
+  items.forEach(item => {
+    const type = galleryTypeOf(item);
+    counts[type] = (counts[type] || 0) + 1;
+  });
+
+  const options = [{ type: 'all', label: 'All', count: items.length }]
+    .concat(sortGalleryTypes(Object.keys(counts)).map(type => ({ type, label: galleryTypeLabel(type), count: counts[type] })));
+
+  options.forEach(opt => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'gallery-filter';
+    btn.dataset.type = opt.type;
+    btn.setAttribute('aria-pressed', String(opt.type === _galleryTypeFilter));
+    btn.append(`${opt.label} `);
+    const count = document.createElement('span');
+    count.className = 'gallery-filter-count';
+    count.textContent = opt.count;
+    btn.appendChild(count);
+    btn.addEventListener('click', () => {
+      _galleryTypeFilter = opt.type;
+      container.querySelectorAll('.gallery-filter').forEach(b => b.setAttribute('aria-pressed', String(b === btn)));
+      applyGalleryFilters();
+    });
+    container.appendChild(btn);
+  });
+}
+
+function applyGalleryFilters() {
+  const q = _galleryQuery;
+  const filtered = (_galleryItemsCache || []).filter(item => {
+    if (_galleryTypeFilter !== 'all' && galleryTypeOf(item) !== _galleryTypeFilter) return false;
+    if (!q) return true;
+    const title = (item.title || '').toLowerCase();
+    const author = (item.author || '').toLowerCase();
+    const desc = (item.shortDescription || '').toLowerCase();
+    return title.includes(q) || author.includes(q) || desc.includes(q);
+  });
+  renderGroupedGallery(filtered);
 }
 
 function renderGroupedGallery(items) {
@@ -251,41 +347,34 @@ function renderGroupedGallery(items) {
   // Group items by type
   const groups = {};
   items.forEach(item => {
-    const type = item.type || 'Other';
+    const type = galleryTypeOf(item);
     if (!groups[type]) groups[type] = [];
     groups[type].push(item);
   });
 
   // Create DOM for each group
-  Object.keys(groups).sort().forEach(type => {
+  sortGalleryTypes(Object.keys(groups)).forEach(type => {
     const groupItems = groups[type];
     const groupId = `galleryGroup-${type.replace(/\s+/g, '-')}`;
-    
-    const groupDiv = document.createElement('div');
-    
-    const checkbox = document.createElement('input');
-    checkbox.type = 'checkbox';
-    checkbox.id = `expand-${groupId}`;
-    checkbox.className = 'expand-checkbox';
-    checkbox.checked = true; // Default expanded
-    // checkbox.setAttribute('save', ''); // Optional: save state
 
-    const label = document.createElement('label');
-    label.htmlFor = `expand-${groupId}`;
-    label.className = 'expand-label expand-btn relative gallery-group-title';
-    label.dataset.for = type;
-    // Capitalize first letter
-    const displayType = type.charAt(0).toUpperCase() + type.slice(1);
-    label.textContent = `${displayType} (${groupItems.length})`;
+    const section = document.createElement('section');
+    section.className = 'gallery-group';
 
-    const contentDiv = document.createElement('div');
-    contentDiv.className = 'gallery-group expand-content gallery-grid scroll-container';
-    contentDiv.id = `${groupId}-list`;
+    const header = document.createElement('h3');
+    header.className = 'gallery-group-header';
+    header.append(`${galleryTypeLabel(type)}s `);
+    const count = document.createElement('span');
+    count.className = 'gallery-group-count';
+    count.textContent = groupItems.length;
+    header.appendChild(count);
 
-    groupDiv.appendChild(checkbox);
-    groupDiv.appendChild(label);
-    groupDiv.appendChild(contentDiv);
-    container.insertBefore(groupDiv, noResults);
+    const grid = document.createElement('div');
+    grid.className = `gallery-grid gallery-grid--${type}`;
+    grid.id = `${groupId}-list`;
+
+    section.appendChild(header);
+    section.appendChild(grid);
+    container.insertBefore(section, noResults);
 
     // Render items
     renderGalleryItems(groupItems, `${groupId}-list`);
@@ -295,25 +384,17 @@ function renderGroupedGallery(items) {
 // Wait until app.js has loaded (import functions may be defined there).
 window.addEventListener('load', () => {
   renderGallery();
+  // If the first load failed (offline, flaky network), retry when the gallery is opened
+  document.getElementById('openGalleryBtn')?.addEventListener('click', () => {
+    if (!_galleryItemsCache.length) renderGallery();
+  });
   // Wire search input
   const searchInput = document.getElementById('gallerySearch');
   const clearBtn = document.getElementById('gallerySearchClear');
   if (searchInput) {
     const doSearch = debounce((e) => {
-      const q = (e.target?.value || '').trim().toLowerCase();
-      if (!q) {
-        renderGroupedGallery(_galleryItemsCache || []);
-        return;
-      }
-      // filter _galleryItemsCache
-      const filtered = (_galleryItemsCache || []).filter(item => {
-        const title = (item.title || '').toLowerCase();
-        const author = (item.author || '').toLowerCase();
-        const desc = (item.shortDescription || '').toLowerCase();
-        return title.includes(q) || author.includes(q) || desc.includes(q);
-      });
-      // Render filtered
-      renderGroupedGallery(filtered);
+      _galleryQuery = (e.target?.value || '').trim().toLowerCase();
+      applyGalleryFilters();
     }, 200);
     searchInput.addEventListener('input', doSearch);
   }

@@ -362,12 +362,18 @@ async function runCompositeStep(type, sourceCanvas, images, params, abortSignal,
   return result?.canvas ? result : { ...(result || {}), canvas, ctx };
 }
 
-function isFontReady(fontStyle) {
-  try {
-    return typeof document === 'undefined' || !document.fonts ? true : document.fonts.check(fontStyle);
-  } catch (e) {
-    return true; // invalid font shorthand: the canvas falls back to its default font anyway
-  }
+// The faces of a family that are loaded right now, as text. It is part of the text layer hash, so a layer drawn with a
+// fallback font is never reused once the real face arrives. document.fonts.check() cannot be used for this: it answers
+// true for a family whose stylesheet has not arrived yet, and for bold while only the regular face is loaded.
+function loadedFontFaces(family) {
+  if (typeof document === 'undefined' || !document.fonts || !family) return '';
+  const clean = name => String(name).replace(/["']/g, '').trim().toLowerCase();
+  const wanted = clean(family);
+  const faces = [];
+  document.fonts.forEach(face => {
+    if (face.status === 'loaded' && clean(face.family) === wanted) faces.push(`${face.style} ${face.weight} ${face.unicodeRange}`);
+  });
+  return faces.sort().join('|');
 }
 
 async function runTextEffectStep(sourceCanvas, text, x, y, params, abortSignal, eff) {
@@ -504,7 +510,7 @@ async function drawCompositeText(canvasHash, width, height, abortSignal) {
         layer.fillStyle,
         abortSignal,
         // Not used by createBaseTextLayer: makes the step redraw once a late web font finishes loading
-        isFontReady(layer.fontStyle)
+        loadedFontFaces(layer.font?.family)
       );
 
       let { canvas, hash, meta } = baseResult;

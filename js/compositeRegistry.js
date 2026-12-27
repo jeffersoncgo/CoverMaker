@@ -1868,6 +1868,58 @@ const COMPOSITE_REGISTRY = {
     }
   },
 
+  // Row of posters that get smaller towards one side, over a blurred copy of the first one
+  descendingRow: {
+    name: 'Descending Row',
+    params: [
+      { key: 'direction', label: 'Biggest Side', type: 'select', options: ['Left', 'Right'], default: 'Left' },
+      { key: 'first', label: 'Biggest Height %', type: 'range', min: 30, max: 100, step: 1, default: 80 },
+      { key: 'last', label: 'Smallest Height %', type: 'range', min: 10, max: 100, step: 1, default: 40 },
+      { key: 'gap', label: 'Gap', type: 'range', min: 0, max: 60, step: 1, default: 8 },
+      { key: 'offsetY', label: 'Offset Y', type: 'range', min: -300, max: 300, step: 1, default: 0 },
+      { key: 'color', label: 'Background Color', type: 'color', default: '#06182a' },
+      { key: 'tint', label: 'Background Color Amount', type: 'range', min: 0, max: 1, step: 0.01, default: 0.75 }
+    ],
+    apply: (ctx, canvas, images, params, abortSignal) => {
+      const W = canvas.width, H = canvas.height;
+      const list = images.filter(Boolean);
+      ctx.fillStyle = params.color ?? '#06182a';
+      ctx.fillRect(0, 0, W, H);
+      if (!list.length) return { ctx, canvas, images, params, abortSignal };
+      const cover = (img, x, y, w, h) => {
+        const k = Math.max(w / img.width, h / img.height);
+        const sw = w / k, sh = h / k;
+        ctx.drawImage(img, (img.width - sw) / 2, (img.height - sh) / 2, sw, sh, x, y, w, h);
+      };
+      ctx.save();
+      ctx.filter = 'blur(40px)';
+      cover(list[0], -80, -80, W + 160, H + 160);
+      ctx.filter = 'none';
+      ctx.globalAlpha = clamp(Number(params.tint ?? 0.75), 0, 1);
+      ctx.fillStyle = params.color ?? '#06182a';
+      ctx.fillRect(0, 0, W, H);
+      ctx.restore();
+
+      const n = list.length, gap = Number(params.gap ?? 8);
+      const first = Number(params.first ?? 80) / 100, last = Number(params.last ?? 40) / 100;
+      const heights = list.map((_, i) => first + (last - first) * (n > 1 ? i / (n - 1) : 0));
+      const total = heights.reduce((sum, v) => sum + v, 0);
+      const usable = W - gap * (n - 1);
+      const mirrored = params.direction === 'Right';
+      let x = 0;
+      list.forEach((img, i) => {
+        const w = usable * heights[i] / total, h = H * heights[i];
+        ctx.save();
+        ctx.shadowColor = 'rgba(0, 0, 0, 0.7)';
+        ctx.shadowBlur = 30;
+        cover(img, mirrored ? W - x - w : x, (H - h) / 2 + Number(params.offsetY ?? 0), w, h);
+        ctx.restore();
+        x += w + gap;
+      });
+      return { ctx, canvas, images, params, abortSignal };
+    }
+  },
+
   perspectiveWall: {
     name: 'Perspective Wall',
     params: [
@@ -2199,12 +2251,93 @@ const COMPOSITE_REGISTRY = {
     }
   },
 
+  sidePanels: {
+    name: 'Side Panels',
+    params: [
+      { key: 'width', label: 'Panel Width %', type: 'range', min: 10, max: 48, step: 1, default: 32 },
+      { key: 'slant', label: 'Slant', type: 'range', min: -30, max: 30, step: 1, default: 10 },
+      { key: 'gap', label: 'Gap', type: 'range', min: 0, max: 40, step: 1, default: 12 },
+      { key: 'gapColor', label: 'Gap Color', type: 'color', default: '#ffffff' },
+      { key: 'line', label: 'Panel Line', type: 'range', min: 0, max: 12, step: 1, default: 4 },
+      { key: 'color1', label: 'Middle Color 1', type: 'color', default: '#ff8a1a' },
+      { key: 'color2', label: 'Middle Color 2', type: 'color', default: '#e0341a' },
+      { key: 'rays', label: 'Middle Rays', type: 'range', min: 0, max: 60, step: 1, default: 28 }
+    ],
+    apply: (ctx, canvas, images, params, abortSignal) => {
+      const W = canvas.width, H = canvas.height;
+      const wide = W >= H; // on a poster the panels go to the top and to the bottom
+      const A = wide ? W : H, B = wide ? H : W; // A: axis that goes from one side to the other
+      const gap = Number(params.gap ?? 12), line = Number(params.line ?? 4);
+      const size = A * Number(params.width ?? 32) / 100, slant = Number(params.slant ?? 10) / 100;
+      ctx.fillStyle = params.color1 ?? '#ff8a1a';
+      ctx.fillRect(0, 0, W, H);
+      const rays = Math.round(Number(params.rays ?? 28));
+      ctx.fillStyle = params.color2 ?? '#e0341a';
+      for (let i = 0; i < rays; i++) {
+        const a = (i / rays) * Math.PI * 2, half = (Math.PI / rays) * (0.35 + ((i * 7) % 5) * 0.12), far = W + H;
+        ctx.beginPath();
+        ctx.moveTo(W / 2, H / 2);
+        ctx.lineTo(W / 2 + Math.cos(a - half) * far, H / 2 + Math.sin(a - half) * far);
+        ctx.lineTo(W / 2 + Math.cos(a + half) * far, H / 2 + Math.sin(a + half) * far);
+        ctx.fill();
+      }
+      const point = (a, b) => (wide ? [a, b] : [b, a]);
+      const trace = (corners) => {
+        ctx.beginPath();
+        corners.forEach(([a, b], i) => { const [px, py] = point(a, b); if (i) ctx.lineTo(px, py); else ctx.moveTo(px, py); });
+        ctx.closePath();
+      };
+      const first = Math.ceil(images.length / 2);
+      [images.slice(0, first), images.slice(first)].forEach((list, side) => {
+        const n = list.length;
+        if (!n) return;
+        const inner = (b) => size + (b / B - 0.5) * slant * A * 0.8; // slanted inner border
+        const cut = (k, a) => (k <= 0 ? -B : k >= n ? B * 2 : (k / n) * B - (a / size - 0.5) * slant * B);
+        const place = (a) => (side ? A - a : a);
+        const over = size * 1.6;
+        ctx.save();
+        // White backing, clipped to the slanted side
+        trace([[place(-over), -B], [place(inner(-B) + gap), -B], [place(inner(2 * B) + gap), 2 * B], [place(-over), 2 * B]]);
+        ctx.fillStyle = params.gapColor ?? '#ffffff';
+        ctx.fill();
+        ctx.clip();
+        list.forEach((img, k) => {
+          ctx.save();
+          trace([[place(-over), -B], [place(inner(-B)), -B], [place(inner(2 * B)), 2 * B], [place(-over), 2 * B]]);
+          ctx.clip();
+          const g = gap / 2;
+          const quad = [[place(-over), cut(k, -over) + g], [place(over), cut(k, over) + g], [place(over), cut(k + 1, over) - g], [place(-over), cut(k + 1, -over) - g]];
+          trace(quad);
+          ctx.save();
+          ctx.clip();
+          const lean = Math.abs(slant) * B * 0.5;
+          const a0 = side ? A - size * (1 + Math.abs(slant) * 1.4) : 0, a1 = side ? A : size * (1 + Math.abs(slant) * 1.4);
+          const b0 = Math.max(0, (k / n) * B - lean), b1 = Math.min(B, ((k + 1) / n) * B + lean);
+          const [x0, y0] = point(a0, b0), [x1, y1] = point(a1, b1);
+          const bw = x1 - x0, bh = y1 - y0, s = Math.max(bw / img.width, bh / img.height);
+          ctx.drawImage(img, x0 + (bw - img.width * s) / 2, y0 + (bh - img.height * s) / 2, img.width * s, img.height * s);
+          ctx.restore();
+          if (line) {
+            ctx.strokeStyle = '#14100c';
+            ctx.lineWidth = line * 2;
+            trace(quad); ctx.stroke();
+            trace([[place(-over), -B], [place(inner(-B)), -B], [place(inner(2 * B)), 2 * B], [place(-over), 2 * B]]); ctx.stroke();
+          }
+          ctx.restore();
+        });
+        ctx.restore();
+      });
+      return { ctx, canvas, images, params, abortSignal };
+    }
+  },
+
   editorial: {
     name: 'Editorial',
     params: [
       { key: 'layout', label: 'Layout', type: 'select', options: ['Left Hero', 'Right Hero', 'Top Hero'], default: 'Left Hero' },
       { key: 'split', label: 'Hero Size %', type: 'range', min: 30, max: 80, step: 5, default: 60 },
-      { key: 'gap', label: 'Gap', type: 'range', min: 0, max: 20, step: 1, default: 5 }
+      { key: 'gap', label: 'Gap', type: 'range', min: 0, max: 20, step: 1, default: 5 },
+      { key: 'single', label: 'Images in One Line (then two)', type: 'range', min: 1, max: 8, step: 1, default: 3 }
     ],
     apply: (ctx, canvas, images, params, abortSignal) => {
       const N = images.length;
@@ -2235,6 +2368,8 @@ const COMPOSITE_REGISTRY = {
       const layout = params.layout ?? 'Left Hero';
       const split = (params.split ?? 60) / 100;
       const gap = params.gap ?? 5;
+
+      const single = Number(params.single ?? 3);
 
       // Image 1 is Hero. Image 2..N are Grid.
       const heroImg = contentImages[0];
@@ -2290,12 +2425,12 @@ const COMPOSITE_REGISTRY = {
           cols = 1;
           rows = gridCount;
           // If too many, maybe 2 cols?
-          if (gridCount > 3) cols = 2;
+          if (gridCount > single) cols = 2;
           rows = Math.ceil(gridCount / cols);
         } else {
           rows = 1;
           cols = gridCount;
-          if (gridCount > 3) rows = 2;
+          if (gridCount > single) rows = 2;
           cols = Math.ceil(gridCount / rows);
         }
 

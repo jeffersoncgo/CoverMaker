@@ -2104,6 +2104,8 @@ searchOnLibrary = Controller.wrap(searchOnLibrary, true, 100, 1000);
 saveSetup = Controller.wrap(saveSetup, true, 100, 100);
 saveprojectConfig = Controller.wrap(saveprojectConfig, true, 100, 100);
 drawComposite = Controller.wrap(drawComposite, true, 100);
+// A face can finish loading after the last draw (slow network, or a character subset requested by the draw itself)
+document.fonts?.addEventListener?.('loadingdone', () => { drawComposite(); });
 revokeAllBlobUrls = Controller.wrap(revokeAllBlobUrls, false, 200, 200);
 
 updateTextSettings = Controller.wrap(updateTextSettings, true); // debounce to prevent excessive redraws

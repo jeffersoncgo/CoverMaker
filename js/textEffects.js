@@ -57,6 +57,187 @@ function createSeededRandom(seed) {
   })(s || 1);
 }
 
+// Distance (px) from each pixel of a w×h alpha map to the nearest transparent pixel (exact Euclidean transform).
+// The map border counts as transparent. Antialiased edges keep their sub-pixel position.
+function insideDistanceMap(alpha, w, h) {
+  const INF = 1e12;
+  const n = Math.max(w, h) + 2;
+  const f = new Float64Array(n), d = new Float64Array(n), z = new Float64Array(n + 1), v = new Int32Array(n);
+  const grid = new Float64Array(w * h);
+  for (let i = 0; i < grid.length; i++) grid[i] = alpha[i] >= 128 ? INF : 0;
+
+  // 1D pass over f[0..len-1]; the first and last cells are the transparent border
+  const pass = (len) => {
+    let k = 0;
+    v[0] = 0; z[0] = -INF; z[1] = INF;
+    for (let q = 1; q < len; q++) {
+      let s = ((f[q] + q * q) - (f[v[k]] + v[k] * v[k])) / (2 * q - 2 * v[k]);
+      while (s <= z[k]) {
+        k--;
+        s = ((f[q] + q * q) - (f[v[k]] + v[k] * v[k])) / (2 * q - 2 * v[k]);
+      }
+      k++;
+      v[k] = q; z[k] = s; z[k + 1] = INF;
+    }
+    k = 0;
+    for (let q = 0; q < len; q++) {
+      while (z[k + 1] < q) k++;
+      d[q] = (q - v[k]) * (q - v[k]) + f[v[k]];
+    }
+  };
+
+  for (let px = 0; px < w; px++) {
+    f[0] = 0; f[h + 1] = 0;
+    for (let py = 0; py < h; py++) f[py + 1] = grid[py * w + px];
+    pass(h + 2);
+    for (let py = 0; py < h; py++) grid[py * w + px] = d[py + 1];
+  }
+  for (let py = 0; py < h; py++) {
+    f[0] = 0; f[w + 1] = 0;
+    for (let px = 0; px < w; px++) f[px + 1] = grid[py * w + px];
+    pass(w + 2);
+    for (let px = 0; px < w; px++) grid[py * w + px] = d[px + 1];
+  }
+
+  const out = new Float32Array(w * h);
+  for (let i = 0; i < out.length; i++) {
+    out[i] = grid[i] > 0 ? Math.sqrt(grid[i]) - 0.5 + (alpha[i] < 255 ? alpha[i] / 255 - 1 : 0) : 0;
+  }
+  return out;
+}
+
+// Box blur (radius r, edges clamped) of a w×h map of numbers; returns a new map
+function boxBlurMap(src, w, h, r) {
+  const size = r * 2 + 1;
+  const tmp = new Float32Array(src.length), out = new Float32Array(src.length);
+  for (let py = 0; py < h; py++) {
+    const row = py * w;
+    let sum = 0;
+    for (let k = -r; k <= r; k++) sum += src[row + clamp(k, 0, w - 1)];
+    for (let px = 0; px < w; px++) {
+      tmp[row + px] = sum / size;
+      sum += src[row + Math.min(w - 1, px + r + 1)] - src[row + Math.max(0, px - r)];
+    }
+  }
+  for (let px = 0; px < w; px++) {
+    let sum = 0;
+    for (let k = -r; k <= r; k++) sum += tmp[clamp(k, 0, h - 1) * w + px];
+    for (let py = 0; py < h; py++) {
+      out[py * w + px] = sum / size;
+      sum += tmp[Math.min(h - 1, py + r + 1) * w + px] - tmp[Math.max(0, py - r) * w + px];
+    }
+  }
+  return out;
+}
+
+// Splits a w×h alpha map into its separate shapes (usually one per letter; the dot of an "i" is its own shape).
+// Returns { labels, boxes }: labels[i] indexes boxes, and boxes[0] is the whole text, also used for tiny specks.
+function findTextShapes(alpha, w, h, eachLetter) {
+  const labels = new Int32Array(w * h);
+  const boxes = [{ x0: 0, y0: 0, x1: w - 1, y1: h - 1, area: w * h }];
+  if (!eachLetter) return { labels, boxes };
+
+  const minArea = Math.max(24, w * h * 0.0005);
+  const stack = new Int32Array(w * h);
+  const seen = new Uint8Array(w * h);
+  for (let start = 0; start < alpha.length; start++) {
+    if (seen[start] || alpha[start] < 100) continue;
+    let top = 0, count = 0;
+    const box = { x0: w, y0: h, x1: 0, y1: 0, area: 0 };
+    stack[top++] = start;
+    seen[start] = 1;
+    // Visited pixels stay at the bottom of the stack so the shape can be labelled afterwards
+    while (count < top) {
+      const i = stack[count++];
+      const px = i % w, py = (i / w) | 0;
+      if (px < box.x0) box.x0 = px;
+      if (px > box.x1) box.x1 = px;
+      if (py < box.y0) box.y0 = py;
+      if (py > box.y1) box.y1 = py;
+      if (px > 0 && !seen[i - 1] && alpha[i - 1] >= 100) { seen[i - 1] = 1; stack[top++] = i - 1; }
+      if (px < w - 1 && !seen[i + 1] && alpha[i + 1] >= 100) { seen[i + 1] = 1; stack[top++] = i + 1; }
+      if (py > 0 && !seen[i - w] && alpha[i - w] >= 100) { seen[i - w] = 1; stack[top++] = i - w; }
+      if (py < h - 1 && !seen[i + w] && alpha[i + w] >= 100) { seen[i + w] = 1; stack[top++] = i + w; }
+    }
+    if (count < minArea) continue;
+    box.area = count;
+    const id = boxes.push(box) - 1;
+    for (let k = 0; k < count; k++) labels[stack[k]] = id;
+  }
+
+  // Antialiased edge pixels take the label of a neighbour
+  for (let i = 0; i < labels.length; i++) {
+    if (labels[i] || !alpha[i] || alpha[i] >= 100) continue;
+    const px = i % w;
+    labels[i] = (px > 0 && alpha[i - 1] >= 100 && labels[i - 1]) || (px < w - 1 && alpha[i + 1] >= 100 && labels[i + 1]) ||
+      (i >= w && alpha[i - w] >= 100 && labels[i - w]) || (i + w < labels.length && alpha[i + w] >= 100 && labels[i + w]) || 0;
+  }
+  return { labels, boxes };
+}
+
+// Alpha of the text cropped to the area that holds it (plus one pixel for the antialiased border).
+// Returns null for an empty layer, otherwise { alpha, x, y, w, h }.
+function readTextMask(ctx, canvas) {
+  const W = canvas.width, H = canvas.height;
+  const full = getImageDataSafe(ctx, 0, 0, W, H).data;
+  let x0 = W, y0 = H, x1 = -1, y1 = -1;
+  for (let py = 0, i = 3; py < H; py++) {
+    for (let px = 0; px < W; px++, i += 4) {
+      if (full[i] < 100) continue;
+      if (px < x0) x0 = px;
+      if (px > x1) x1 = px;
+      if (py < y0) y0 = py;
+      if (py > y1) y1 = py;
+    }
+  }
+  if (x1 < 0) return null;
+  x0 = Math.max(0, x0 - 1); y0 = Math.max(0, y0 - 1);
+  x1 = Math.min(W - 1, x1 + 1); y1 = Math.min(H - 1, y1 + 1);
+  const w = x1 - x0 + 1, h = y1 - y0 + 1;
+  const alpha = new Uint8Array(w * h);
+  for (let py = 0; py < h; py++) {
+    for (let px = 0; px < w; px++) alpha[py * w + px] = full[((py + y0) * W + px + x0) * 4 + 3];
+  }
+  return { alpha, x: x0, y: y0, w, h };
+}
+
+// 0 below a, 1 above b, smooth in between
+function smoothRange(a, b, t) {
+  const k = clamp((t - a) / (b - a), 0, 1);
+  return k * k * (3 - 2 * k);
+}
+
+// Unit vector that points to the light; 0 = top, clockwise (the "Light From" angle)
+function lightVector(degrees) {
+  const rad = (Number(degrees) * Math.PI) / 180;
+  return { lx: Math.sin(rad), ly: -Math.cos(rad) };
+}
+
+// Seeded fractal noise: (x, y, octaves) => 0..1, features about 1 unit wide at the first octave
+function createFractalNoise(seed) {
+  const rand = createSeededRandom(seed) || createSeededRandom(1);
+  const table = new Float32Array(65536);
+  for (let i = 0; i < table.length; i++) table[i] = rand();
+  const at = (ix, iy) => table[((iy & 255) << 8) | (ix & 255)];
+  const single = (x, y) => {
+    const ix = Math.floor(x), iy = Math.floor(y);
+    let fx = x - ix, fy = y - iy;
+    fx = fx * fx * (3 - 2 * fx); fy = fy * fy * (3 - 2 * fy);
+    const top = at(ix, iy) + (at(ix + 1, iy) - at(ix, iy)) * fx;
+    const low = at(ix, iy + 1) + (at(ix + 1, iy + 1) - at(ix, iy + 1)) * fx;
+    return top + (low - top) * fy;
+  };
+  return (x, y, octaves = 4) => {
+    let sum = 0, amp = 0.5, total = 0;
+    for (let o = 0; o < octaves; o++) {
+      sum += single(x + o * 37.3, y + o * 91.7) * amp;
+      total += amp;
+      amp *= 0.5; x *= 2; y *= 2;
+    }
+    return sum / total;
+  };
+}
+
 /* -------------------------
    2. Effect Registry
    ------------------------- */
@@ -6174,6 +6355,1271 @@ const TEXT_EFFECTS = {
       ctx.restore();
 
       return { canvas, ctx, abortSignal };
+    }
+  },
+
+  // Light on the letters. Every type follows the same "Light From" direction; stack the effect to combine types.
+  shine: {
+    name: 'Shine',
+    params: [
+      { key: 'mode', label: 'Type', type: 'select', options: ['Glossy', 'Spotlight', 'Glint', 'Edge Highlight'], default: 'Glossy' },
+      { key: 'angle', label: 'Light From (0 = top)', type: 'range', min: 0, max: 360, step: 1, default: 325 },
+      { key: 'strength', label: 'Strength', type: 'range', min: 0, max: 1, step: 0.01, default: 0.6 },
+      { key: 'color', label: 'Color', type: 'color', default: '#ffffff' },
+      { key: 'blend', label: 'Blend', type: 'select', options: ['Screen', 'Overlay', 'Soft Light', 'Normal'], default: 'Screen' },
+      { type: 'span', label: 'Glossy, Spotlight & Edge' },
+      { key: 'scope', label: 'Apply To', type: 'select', options: ['Each Letter', 'Whole Text'], default: 'Each Letter' },
+      { key: 'reach', label: 'Reach', type: 'range', min: 0, max: 1, step: 0.01, default: 0.5 },
+      { key: 'softness', label: 'Softness', type: 'range', min: 0, max: 1, step: 0.01, default: 0.03 },
+      { key: 'inset', label: 'Distance From Border', type: 'range', min: 0, max: 60, step: 1, default: 0 },
+      { key: 'curve', label: 'Curve (Glossy)', type: 'range', min: -1, max: 1, step: 0.01, default: 0.4 },
+      { key: 'fade', label: 'Fade (Glossy)', type: 'range', min: 0, max: 1, step: 0.01, default: 0.5 },
+      { key: 'spread', label: 'Beam Width (Spotlight)', type: 'range', min: 0.05, max: 1, step: 0.01, default: 0.4 },
+      { key: 'shift', label: 'Slide Sideways (Spotlight)', type: 'range', min: -1, max: 1, step: 0.01, default: 0 },
+      { key: 'thickness', label: 'Thickness (Edge)', type: 'range', min: 1, max: 40, step: 1, default: 6 },
+      { type: 'span', label: 'Glint' },
+      { key: 'placement', label: 'Placement', type: 'select', options: ['Auto', 'Manual'], default: 'Auto' },
+      { key: 'count', label: 'Glints (Auto)', type: 'range', min: 1, max: 20, step: 1, default: 2 },
+      { key: 'seed', label: 'Variation (Auto)', type: 'range', min: 1, max: 100, step: 1, default: 1 },
+      { key: 'posX', label: 'Position X % (Manual)', type: 'range', min: 0, max: 100, step: 0.5, default: 25 },
+      { key: 'posY', label: 'Position Y % (Manual)', type: 'range', min: 0, max: 100, step: 0.5, default: 15 },
+      { key: 'size', label: 'Glint Size', type: 'range', min: 5, max: 400, step: 1, default: 90 },
+      { key: 'rays', label: 'Rays', type: 'select', options: ['None', '4', '8'], default: '4' },
+      { key: 'rayAngle', label: 'Ray Rotation', type: 'range', min: 0, max: 90, step: 1, default: 0 },
+      { key: 'halo', label: 'Halo', type: 'range', min: 0, max: 1, step: 0.01, default: 0.5 },
+      { key: 'clip', label: 'Keep Inside Text', type: 'checkbox', default: false, className: 'optioncheckbox' }
+    ],
+    apply: (ctx, canvas, text, x, y, params = {}, abortSignal) => {
+      const unchanged = { canvas, ctx, abortSignal };
+      const w = canvas.width, h = canvas.height;
+      const mode = params.mode ?? 'Glossy';
+      const strength = clamp(Number(params.strength ?? 0.6), 0, 1);
+      const color = params.color ?? '#ffffff';
+      const blend = { 'Screen': 'screen', 'Overlay': 'overlay', 'Soft Light': 'soft-light', 'Normal': 'source-over' }[params.blend ?? 'Screen'] || 'screen';
+      if (strength === 0) return unchanged;
+
+      // 1. Area that holds the text
+      const mask = readTextMask(ctx, canvas);
+      if (!mask) return unchanged;
+      const { alpha, x: bx0, y: by0, w: bw, h: bh } = mask;
+
+      // Unit vector that points to the light (0 = top, clockwise) and its perpendicular
+      const rad = (Number(params.angle ?? 325) * Math.PI) / 180;
+      const lx = Math.sin(rad), ly = -Math.cos(rad);
+      const tx = -ly, ty = lx;
+      const smooth = (a, b, t) => { const k = clamp((t - a) / (b - a), 0, 1); return k * k * (3 - 2 * k); };
+
+      const layer = createCanvas(w, h);
+      const lctx = layer.getContext('2d');
+
+      if (mode === 'Glint') {
+        const size = Math.max(1, Number(params.size ?? 90));
+        const halo = clamp(Number(params.halo ?? 0.5), 0, 1);
+        const rays = parseInt(params.rays ?? '4', 10) || 0;
+        const rayAngle = (Number(params.rayAngle ?? 0) * Math.PI) / 180;
+        const points = [];
+
+        if ((params.placement ?? 'Auto') === 'Manual') {
+          points.push({ px: bx0 + bw * Number(params.posX ?? 25) / 100, py: by0 + bh * Number(params.posY ?? 15) / 100, scale: 1 });
+        } else {
+          // Corners that face the light, spread over different letters before any letter gets a second one
+          const rand = createSeededRandom(params.seed ?? 1) || createSeededRandom(1);
+          const { labels, boxes } = findTextShapes(alpha, bw, bh, true);
+          const ids = boxes.length > 1 ? boxes.map((_, id) => id).slice(1) : [0];
+          const count = Math.max(1, Math.round(Number(params.count ?? 2)));
+          const picks = [];
+          while (picks.length < count) {
+            const round = ids.slice();
+            for (let i = round.length - 1; i > 0; i--) {
+              const j = Math.floor(rand() * (i + 1));
+              [round[i], round[j]] = [round[j], round[i]];
+            }
+            const first = picks.length < ids.length;
+            for (const id of round) {
+              if (picks.length >= count) break;
+              const a = rad + (rand() - 0.5) * (first ? 1 : 3.6);
+              picks.push({ id, dx: Math.sin(a), dy: -Math.cos(a), best: -Infinity, px: 0, py: 0, scale: 0.65 + rand() * 0.35 });
+            }
+          }
+          picks[0].scale = 1;
+          const byShape = new Map();
+          for (const p of picks) byShape.set(p.id, [...(byShape.get(p.id) || []), p]);
+          for (let i = 0; i < labels.length; i++) {
+            if (alpha[i] < 100) continue;
+            const list = byShape.get(labels[i]);
+            if (!list) continue;
+            const px = i % bw, py = (i / bw) | 0;
+            for (const p of list) {
+              const proj = px * p.dx + py * p.dy;
+              if (proj > p.best) { p.best = proj; p.px = px; p.py = py; }
+            }
+          }
+          // Slightly inside the letter, so the core sits on the edge instead of out of it
+          for (const p of picks) points.push({ px: bx0 + p.px - p.dx * 4, py: by0 + p.py - p.dy * 4, scale: p.scale });
+        }
+
+        const { r: cr, g: cg, b: cb } = hexToRgb(color);
+        const tint = (a) => `rgba(${cr}, ${cg}, ${cb}, ${a})`;
+        const spot = (r, inner, stops) => {
+          const g = lctx.createRadialGradient(0, 0, 0, 0, 0, r);
+          g.addColorStop(0, inner);
+          for (const [at, a] of stops) g.addColorStop(at, tint(a));
+          return g;
+        };
+        const star = (len, waist, turn) => {
+          lctx.save();
+          lctx.rotate(turn);
+          lctx.fillStyle = spot(len, '#ffffff', [[0.3, 0.9], [1, 0]]);
+          // Two crossed needles, each one tapered from the centre to both tips
+          for (let k = 0; k < 2; k++) {
+            lctx.beginPath();
+            lctx.moveTo(0, -len);
+            lctx.quadraticCurveTo(waist * 0.3, -len * 0.25, waist, 0);
+            lctx.quadraticCurveTo(waist * 0.3, len * 0.25, 0, len);
+            lctx.quadraticCurveTo(-waist * 0.3, len * 0.25, -waist, 0);
+            lctx.quadraticCurveTo(-waist * 0.3, -len * 0.25, 0, -len);
+            lctx.fill();
+            lctx.rotate(Math.PI / 2);
+          }
+          lctx.restore();
+        };
+        for (const { px, py, scale } of points) {
+          const r = size * scale;
+          lctx.save();
+          lctx.translate(px, py);
+          if (halo > 0) {
+            lctx.fillStyle = spot(r * 0.8, tint(halo), [[0.25, halo * 0.45], [0.6, halo * 0.1], [1, 0]]);
+            lctx.fillRect(-r, -r, r * 2, r * 2);
+          }
+          if (rays >= 8) star(r * 0.5, r * 0.05, rayAngle + Math.PI / 4);
+          if (rays >= 4) star(r, r * 0.07, rayAngle);
+          lctx.fillStyle = spot(r * 0.16, '#ffffff', [[0.4, 0.9], [1, 0]]);
+          lctx.fillRect(-r, -r, r * 2, r * 2);
+          lctx.restore();
+        }
+        if (params.clip) {
+          lctx.globalCompositeOperation = 'destination-in';
+          lctx.drawImage(canvas, 0, 0);
+        }
+      } else {
+        const reach = clamp(Number(params.reach ?? 0.5), 0, 1);
+        const softness = clamp(Number(params.softness ?? 0.03), 0, 1);
+        const inset = Math.max(0, Number(params.inset ?? 0));
+        const curve = clamp(Number(params.curve ?? 0.4), -1, 1);
+        const fade = clamp(Number(params.fade ?? 0.5), 0, 1);
+        const spread = clamp(Number(params.spread ?? 0.4), 0.05, 1);
+        const shift = clamp(Number(params.shift ?? 0), -1, 1);
+        const thickness = Math.max(1, Number(params.thickness ?? 6));
+        const edge = mode === 'Edge Highlight';
+        const spotlight = mode === 'Spotlight';
+
+        const { labels, boxes } = findTextShapes(alpha, bw, bh, (params.scope ?? 'Each Letter') !== 'Whole Text');
+        const dist = (inset > 0 || edge) ? insideDistanceMap(alpha, bw, bh) : null;
+        // Smoothed copy, only to read the direction of the border without the pixel stairs of diagonals
+        const slope = edge ? boxBlurMap(dist, bw, bh, 4) : null;
+        // Same for the distance itself, away from the border: keeps inner lines of slanted letters straight
+        if (dist && inset > 0) {
+          const even = boxBlurMap(dist, bw, bh, 3);
+          for (let i = 0; i < dist.length; i++) dist[i] = lerp(dist[i], even[i], smooth(3, 6, dist[i]));
+        }
+
+        // Each shape measured along the light: u goes from -1 (far side) to 1 (light side), v runs across it
+        for (const b of boxes) {
+          b.cx = (b.x0 + b.x1) / 2; b.cy = (b.y0 + b.y1) / 2;
+          const hx = Math.max(1, (b.x1 - b.x0) / 2), hy = Math.max(1, (b.y1 - b.y0) / 2);
+          b.eu = Math.abs(lx) * hx + Math.abs(ly) * hy;
+          b.ev = Math.abs(tx) * hx + Math.abs(ty) * hy;
+          b.top = -Infinity; b.topV = 0;
+        }
+        if (spotlight) {
+          // The light touches each shape at its point nearest to the light
+          for (let i = 0; i < labels.length; i++) {
+            if (alpha[i] < 100) continue;
+            const b = boxes[labels[i]];
+            const rx = i % bw - b.cx, ry = ((i / bw) | 0) - b.cy;
+            const u = rx * lx + ry * ly;
+            if (u > b.top) { b.top = u; b.topV = rx * tx + ry * ty; }
+          }
+        }
+
+        const out = lctx.createImageData(bw, bh);
+        const { r: cr, g: cg, b: cb } = hexToRgb(color);
+        const G = 2; // step of the distance gradient, wide enough to ignore the pixel stairs
+        for (let i = 0; i < labels.length; i++) {
+          if (!alpha[i]) continue;
+          const b = boxes[labels[i]];
+          const px = i % bw, py = (i / bw) | 0;
+          const rx = px - b.cx, ry = py - b.cy;
+          let m;
+          if (edge) {
+            const d = dist[i];
+            const half = thickness / 2, off = Math.abs(d - inset - half);
+            const soft = 0.75 + softness * half;
+            m = 1 - smooth(half - soft, half + soft, off);
+            if (m <= 0) continue;
+            const gx = slope[py * bw + Math.min(bw - 1, px + G)] - slope[py * bw + Math.max(0, px - G)];
+            const gy = slope[Math.min(bh - 1, py + G) * bw + px] - slope[Math.max(0, py - G) * bw + px];
+            const len = Math.hypot(gx, gy);
+            if (len < 0.001) continue;
+            // The gradient points inward; reach opens the arc of borders that catch the light
+            const facing = -(gx * lx + gy * ly) / len;
+            const limit = 1 - reach * 2;
+            m *= Math.max(smooth(0.9, 1, reach), smooth(limit - 0.05, Math.min(1, limit + 0.6) + 0.01, facing));
+          } else if (spotlight) {
+            const forward = b.top - (rx * lx + ry * ly);
+            const across = rx * tx + ry * ty - (b.topV * (1 - Math.abs(shift)) + shift * b.ev);
+            const length = Math.max(1, reach * 2 * b.eu);
+            const beam = spread * (b.ev * 0.35 + forward * 0.8) + 1;
+            const k = Math.abs(across) / beam;
+            // softness 0 = hard beam, 1 = gaussian beam
+            const side = lerp(1 - smooth(0.92, 1.08, k), Math.exp(-k * k * 1.5), Math.min(1, softness * 2 + 0.2));
+            const fall = Math.pow(clamp(1 - forward / length, 0, 1), 1.4);
+            m = side * fall;
+          } else {
+            const u = (rx * lx + ry * ly) / b.eu;
+            const v = (rx * tx + ry * ty) / b.ev;
+            const border = 1 - reach * 2 + curve * 0.6 * (v * v - 0.3);
+            const s = Math.max(1 / b.eu, softness);
+            m = smooth(-s, s, u - border);
+            if (m <= 0) continue;
+            m *= lerp(1, clamp((u - border) / Math.max(0.05, 1 - border), 0, 1) * 0.85 + 0.15, fade);
+          }
+          if (inset > 0 && !edge) m *= smooth(inset - 0.75, inset + 0.75, dist[i]);
+          if (m <= 0) continue;
+          const o = i * 4;
+          out.data[o] = cr; out.data[o + 1] = cg; out.data[o + 2] = cb;
+          out.data[o + 3] = Math.round(m * alpha[i]);
+        }
+        lctx.putImageData(out, bx0, by0);
+      }
+
+      // 2. Light over the text
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.globalAlpha = strength;
+      ctx.globalCompositeOperation = blend;
+      ctx.drawImage(layer, 0, 0);
+      ctx.restore();
+
+      return unchanged;
+    }
+  },
+
+  // Real relief: the distance to the border becomes a height, and the slope of that height is lit.
+  bevelLit: {
+    name: 'Bevel (Lit)',
+    params: [
+      { key: 'profile', label: 'Profile', type: 'select', options: ['Chisel', 'Round', 'Raised Rim'], default: 'Chisel' },
+      { key: 'width', label: 'Width', type: 'range', min: 1, max: 120, step: 1, default: 18 },
+      { key: 'depth', label: 'Depth', type: 'range', min: 0.1, max: 3, step: 0.05, default: 1 },
+      { key: 'smoothness', label: 'Smoothness', type: 'range', min: 0, max: 12, step: 1, default: 2 },
+      { key: 'angle', label: 'Light From (0 = top)', type: 'range', min: 0, max: 360, step: 1, default: 325 },
+      { key: 'elevation', label: 'Light Height', type: 'range', min: 5, max: 85, step: 1, default: 40 },
+      { key: 'highlight', label: 'Light Color', type: 'color', default: '#ffffff' },
+      { key: 'highlightStrength', label: 'Light', type: 'range', min: 0, max: 2, step: 0.01, default: 0.7 },
+      { key: 'shadow', label: 'Shadow Color', type: 'color', default: '#000000' },
+      { key: 'shadowStrength', label: 'Shadow', type: 'range', min: 0, max: 2, step: 0.01, default: 0.8 },
+      { key: 'gloss', label: 'Gloss', type: 'range', min: 0, max: 1, step: 0.01, default: 0.4 }
+    ],
+    apply: (ctx, canvas, text, x, y, params = {}, abortSignal) => {
+      const same = { canvas, ctx, abortSignal };
+      const mask = readTextMask(ctx, canvas);
+      if (!mask) return same;
+      const { alpha, w, h } = mask;
+      const profile = params.profile ?? 'Chisel';
+      const width = Math.max(1, Number(params.width ?? 18));
+      const depth = Number(params.depth ?? 1);
+      const smoothness = Math.max(0, Math.round(Number(params.smoothness ?? 2)));
+      const hiAmount = Number(params.highlightStrength ?? 0.7);
+      const shAmount = Number(params.shadowStrength ?? 0.8);
+      const gloss = Number(params.gloss ?? 0.4);
+      const hi = hexToRgb(params.highlight ?? '#ffffff');
+      const sh = hexToRgb(params.shadow ?? '#000000');
+      const { lx, ly } = lightVector(params.angle ?? 325);
+      const elev = (Number(params.elevation ?? 40) * Math.PI) / 180;
+      const Lx = lx * Math.cos(elev), Ly = ly * Math.cos(elev), Lz = Math.sin(elev);
+      // Half vector between the light and the viewer, for the glossy part
+      const hl = Math.hypot(Lx, Ly, Lz + 1);
+      const Hx = Lx / hl, Hy = Ly / hl, Hz = (Lz + 1) / hl;
+
+      let height = boxBlurMap(insideDistanceMap(alpha, w, h), w, h, 1);
+      for (let i = 0; i < height.length; i++) {
+        const d = Math.min(height[i], width);
+        if (profile === 'Round') height[i] = Math.sqrt(Math.max(0, width * width - (width - d) * (width - d)));
+        else if (profile === 'Raised Rim') height[i] = d < width / 2 ? d : Math.max(width - d, width * 0.15);
+        else height[i] = d;
+      }
+      if (smoothness > 0) height = boxBlurMap(boxBlurMap(height, w, h, smoothness), w, h, smoothness);
+
+      const img = getImageDataSafe(ctx, mask.x, mask.y, w, h);
+      const px = img.data;
+      const flatSpec = Math.pow(Hz, 24);
+      for (let i = 0, o = 0; i < alpha.length; i++, o += 4) {
+        if (!alpha[i]) continue;
+        const cx = i % w, cy = (i / w) | 0;
+        const x0 = cx > 0 ? i - 1 : i, x1 = cx < w - 1 ? i + 1 : i;
+        const y0 = cy > 0 ? i - w : i, y1 = cy < h - 1 ? i + w : i;
+        const gx = ((height[x1] - height[x0]) / 2) * depth;
+        const gy = ((height[y1] - height[y0]) / 2) * depth;
+        const inv = 1 / Math.sqrt(gx * gx + gy * gy + 1);
+        const light = (-gx * Lx - gy * Ly + Lz) * inv - Lz; // 0 on flat areas
+        const spec = Math.max(0, Math.pow(Math.max(0, (-gx * Hx - gy * Hy + Hz) * inv), 24) - flatSpec) * gloss;
+        const up = clamp(Math.max(0, light) / (1 - Lz * 0.8) * hiAmount + spec, 0, 1);
+        const down = clamp(Math.max(0, -light) / (0.25 + Lz) * shAmount, 0, 1);
+        px[o] = (px[o] * (1 - down) + sh.r * down) + hi.r * up * (1 - px[o] / 255);
+        px[o + 1] = (px[o + 1] * (1 - down) + sh.g * down) + hi.g * up * (1 - px[o + 1] / 255);
+        px[o + 2] = (px[o + 2] * (1 - down) + sh.b * down) + hi.b * up * (1 - px[o + 2] / 255);
+      }
+      ctx.putImageData(img, mask.x, mask.y);
+      return same;
+    }
+  },
+
+  // Material grain over the current colors: it keeps the fill and lights the bumps
+  surfaceTexture: {
+    name: 'Surface Texture',
+    params: [
+      { key: 'material', label: 'Material', type: 'select', options: ['Stone', 'Brushed Metal', 'Hammered', 'Worn Patches', 'Old Wood', 'Amber'], default: 'Stone' },
+      { key: 'scale', label: 'Scale', type: 'range', min: 2, max: 200, step: 1, default: 40 },
+      { key: 'contrast', label: 'Contrast', type: 'range', min: 0, max: 1, step: 0.01, default: 0.35 },
+      { key: 'relief', label: 'Relief', type: 'range', min: 0, max: 1, step: 0.01, default: 0.5 },
+      { key: 'angle', label: 'Light From (0 = top)', type: 'range', min: 0, max: 360, step: 1, default: 325 },
+      { key: 'color', label: 'Patch Color (Worn Patches)', type: 'color', default: '#6b3a1c' },
+      { key: 'amount', label: 'Patch Amount (Worn Patches)', type: 'range', min: 0, max: 1, step: 0.01, default: 0.5 },
+      { key: 'seed', label: 'Variation', type: 'range', min: 1, max: 100, step: 1, default: 1 }
+    ],
+    apply: (ctx, canvas, text, x, y, params = {}, abortSignal) => {
+      const same = { canvas, ctx, abortSignal };
+      const mask = readTextMask(ctx, canvas);
+      if (!mask) return same;
+      const { alpha, w, h } = mask;
+      const material = params.material ?? 'Stone';
+      const scale = Math.max(1, Number(params.scale ?? 40));
+      const contrast = Number(params.contrast ?? 0.35);
+      const relief = Number(params.relief ?? 0.5);
+      const amount = Number(params.amount ?? 0.5);
+      const patch = hexToRgb(params.color ?? '#6b3a1c');
+      const noise = createFractalNoise(params.seed ?? 1);
+      const { lx, ly } = lightVector(params.angle ?? 325);
+
+      const map = new Float32Array(w * h);
+      for (let i = 0; i < map.length; i++) {
+        if (!alpha[i]) continue;
+        const px = i % w, py = (i / w) | 0;
+        if (material === 'Brushed Metal') map[i] = noise(px / (scale * 6), py / 1.6, 3) * 0.75 + noise(px / (scale * 2), py / 5, 2) * 0.25;
+        else if (material === 'Hammered') map[i] = 1 - Math.abs(noise(px / scale, py / scale, 2) * 2 - 1);
+        else if (material === 'Worn Patches') map[i] = noise(px / scale, py / scale, 6);
+        else if (material === 'Old Wood') {
+          // Vertical planks: long grain, dark splits and a seam between two planks
+          const plank = Math.floor(px / (scale * 1.4)), at = px - plank * scale * 1.4, shift = plank * 37.3;
+          const bend = noise(px / scale + shift, py / (scale * 3.5) + shift, 3);
+          const grain = 0.5 + 0.5 * Math.sin((px / scale + bend * 3.2) * 22);
+          const fibre = noise(px / 1.7 + shift, py / (scale * 1.2), 3);
+          const split = smoothRange(0.62, 0.74, noise(px / (scale * 0.09) + shift, py / (scale * 2.6) + 20, 2));
+          const seam = 1 - smoothRange(0, 3, Math.min(at, scale * 1.4 - at));
+          map[i] = 0.24 + grain * 0.16 + fibre * 0.42 + bend * 0.14 - split * 0.4 - seam * 0.45;
+        } else if (material === 'Amber') {
+          // Cloudy resin with veins and small bubbles
+          const cloud = noise(px / scale, py / (scale * 1.5), 5);
+          const vein = smoothRange(0.9, 1, 1 - Math.abs(noise(px / (scale * 1.3) + 30, py / (scale * 1.3), 4) * 2 - 1));
+          const cell = Math.max(6, scale * 0.42), gx = Math.floor(px / cell), gy = Math.floor(py / cell);
+          const pick = noise(gx * 3.7 + 0.5, gy * 5.3 + 0.5, 1);
+          const bx = (gx + 0.35 + pick * 0.3) * cell, by = (gy + 0.65 - pick * 0.3) * cell;
+          const away = Math.hypot(px - bx, py - by) / (cell * (0.1 + pick * 0.16));
+          const bubble = pick > 0.62 && away < 1 ? (away > 0.6 ? -0.18 : 0.14) : 0;
+          map[i] = cloud - vein * 0.14 + bubble;
+        }
+        else {
+          // Uneven rock with small pits
+          const pits = smoothRange(0.66, 0.85, noise(px / (scale * 0.1) + 50, py / (scale * 0.1), 3));
+          map[i] = noise(px / scale, py / scale, 7) - pits * 0.16;
+        }
+      }
+
+      const img = getImageDataSafe(ctx, mask.x, mask.y, w, h);
+      const out = img.data;
+      const sx = Math.round(lx * 1.5), sy = Math.round(ly * 1.5) * w;
+      for (let i = 0, o = 0; i < map.length; i++, o += 4) {
+        if (!alpha[i]) continue;
+        const a = i - sx - sy, b = i + sx + sy;
+        const lit = a >= 0 && b >= 0 && a < map.length && b < map.length && alpha[a] && alpha[b] ? (map[a] - map[b]) * -1 : 0;
+        const tone = 1 + (map[i] - 0.5) * 2.4 * contrast - lit * relief * 6;
+        let r = out[o], g = out[o + 1], bl = out[o + 2];
+        if (material === 'Worn Patches') {
+          const k = smoothRange(1 - amount - 0.28, 1 - amount + 0.28, map[i] * 1.6 - 0.3);
+          r = lerp(r, patch.r, k * 0.85); g = lerp(g, patch.g, k * 0.85); bl = lerp(bl, patch.b, k * 0.85);
+        }
+        out[o] = clamp(r * tone, 0, 255); out[o + 1] = clamp(g * tone, 0, 255); out[o + 2] = clamp(bl * tone, 0, 255);
+      }
+      ctx.putImageData(img, mask.x, mask.y);
+      return same;
+    }
+  },
+
+  cracks: {
+    name: 'Cracks',
+    params: [
+      { key: 'count', label: 'Cracks per Letter', type: 'range', min: 1, max: 12, step: 1, default: 3 },
+      { key: 'length', label: 'Length', type: 'range', min: 0.1, max: 1.5, step: 0.05, default: 0.6 },
+      { key: 'width', label: 'Width', type: 'range', min: 1, max: 20, step: 0.5, default: 5 },
+      { key: 'branches', label: 'Branches', type: 'range', min: 0, max: 1, step: 0.05, default: 0.4 },
+      { key: 'chips', label: 'Broken Edges', type: 'range', min: 0, max: 1, step: 0.05, default: 0.4 },
+      { key: 'color', label: 'Crack Color', type: 'color', default: '#0a0a0a' },
+      { key: 'edgeColor', label: 'Lit Edge Color', type: 'color', default: '#ffffff' },
+      { key: 'edgeStrength', label: 'Lit Edge', type: 'range', min: 0, max: 1, step: 0.01, default: 0.35 },
+      { key: 'angle', label: 'Light From (0 = top)', type: 'range', min: 0, max: 360, step: 1, default: 325 },
+      { key: 'glow', label: 'Glow Size', type: 'range', min: 0, max: 60, step: 1, default: 0 },
+      { key: 'glowColor', label: 'Glow Color', type: 'color', default: '#ff4a00' },
+      { key: 'seed', label: 'Variation', type: 'range', min: 1, max: 100, step: 1, default: 1 }
+    ],
+    apply: (ctx, canvas, text, x, y, params = {}, abortSignal) => {
+      const same = { canvas, ctx, abortSignal };
+      const mask = readTextMask(ctx, canvas);
+      if (!mask) return same;
+      const { alpha, w, h } = mask;
+      const count = Math.max(1, Math.round(Number(params.count ?? 3)));
+      const reach = Number(params.length ?? 0.6);
+      const width = Math.max(0.5, Number(params.width ?? 5));
+      const branches = Number(params.branches ?? 0.4);
+      const chips = Number(params.chips ?? 0.4);
+      const rand = createSeededRandom(params.seed ?? 1) || createSeededRandom(1);
+      const { lx, ly } = lightVector(params.angle ?? 325);
+      const inside = (px, py) => px >= 0 && py >= 0 && px < w && py < h && alpha[(py | 0) * w + (px | 0)] > 128;
+
+      const { labels, boxes } = findTextShapes(alpha, w, h, true);
+      const shapes = boxes.length > 1 ? boxes.map((b, id) => ({ ...b, id })).slice(1) : [{ ...boxes[0], id: 0 }];
+      const cracks = []; // { points: [[x, y]], width }
+      const bites = [];  // polygons cut out of the border
+
+      const walk = (px, py, dir, length, startWidth, level) => {
+        const points = [[px, py]];
+        let done = 0, turn = dir;
+        while (done < length) {
+          const step = 6 + rand() * 16;
+          turn = dir + (rand() - 0.5) * 1.7;
+          dir += (rand() - 0.5) * 0.35;
+          px += Math.cos(turn) * step; py += Math.sin(turn) * step;
+          points.push([px, py]);
+          done += step;
+          if (!inside(px, py)) break;
+          if (level < 2 && done > length * 0.15 && rand() < branches * 0.3) {
+            walk(px, py, dir + (rand() < 0.5 ? -1 : 1) * (0.6 + rand() * 0.6), length * (0.25 + rand() * 0.3), startWidth * (1 - done / length) * 0.7, level + 1);
+          }
+        }
+        if (points.length > 2) cracks.push({ points, width: startWidth });
+      };
+
+      for (const b of shapes) {
+        const size = Math.max(b.x1 - b.x0, b.y1 - b.y0);
+        for (let c = 0; c < count; c++) {
+          // Start on the border: go from outside the letter to a random point of its box until it is hit
+          for (let tries = 0; tries < 12; tries++) {
+            const a = rand() * Math.PI * 2;
+            const tx = b.x0 + (0.15 + rand() * 0.7) * (b.x1 - b.x0), ty = b.y0 + (0.1 + rand() * 0.8) * (b.y1 - b.y0);
+            let px = tx - Math.cos(a) * size, py = ty - Math.sin(a) * size, hit = false;
+            for (let s = 0; s < size * 2; s += 2) {
+              px += Math.cos(a) * 2; py += Math.sin(a) * 2;
+              if (inside(px, py) && labels[(py | 0) * w + (px | 0)] === b.id) { hit = true; break; }
+            }
+            if (!hit) continue;
+            const first = width * (0.6 + rand() * 0.6);
+            walk(px - Math.cos(a) * 3, py - Math.sin(a) * 3, a, size * reach * (0.6 + rand() * 0.6), first, 0);
+            if (rand() < chips) {
+              const r = first * (1.2 + rand() * 1.8);
+              const nx = -Math.sin(a), ny = Math.cos(a), bx = px - Math.cos(a) * 4, by = py - Math.sin(a) * 4;
+              bites.push([
+                [bx + nx * r * (0.8 + rand() * 0.6), by + ny * r * (0.8 + rand() * 0.6)],
+                [bx + Math.cos(a) * r * (0.6 + rand() * 0.5) + nx * r * 0.3, by + Math.sin(a) * r * (0.6 + rand() * 0.5) + ny * r * 0.3],
+                [bx + Math.cos(a) * r * (1 + rand() * 0.8), by + Math.sin(a) * r * (1 + rand() * 0.8)],
+                [bx - nx * r * (0.8 + rand() * 0.6), by - ny * r * (0.8 + rand() * 0.6)],
+                [bx - Math.cos(a) * r, by - Math.sin(a) * r]
+              ]);
+            }
+            break;
+          }
+        }
+      }
+
+      const layer = createCanvas(canvas.width, canvas.height);
+      const lctx = layer.getContext('2d');
+      lctx.translate(mask.x, mask.y);
+      const polygon = (target, pts) => {
+        target.beginPath();
+        pts.forEach(([px, py], i) => (i ? target.lineTo(px, py) : target.moveTo(px, py)));
+        target.closePath();
+        target.fill();
+      };
+      const drawAll = (style, ox, oy) => {
+        lctx.save();
+        lctx.translate(ox, oy);
+        lctx.fillStyle = style;
+        for (const { points, width: start } of cracks) {
+          // Tapered outline: left side going, right side coming back
+          const left = [], right = [];
+          for (let i = 0; i < points.length; i++) {
+            const [ax, ay] = points[Math.max(0, i - 1)], [bx, by] = points[Math.min(points.length - 1, i + 1)];
+            const len = Math.hypot(bx - ax, by - ay) || 1;
+            const half = Math.max(0.35, (start / 2) * (1 - i / (points.length - 1)));
+            left.push([points[i][0] - ((by - ay) / len) * half, points[i][1] + ((bx - ax) / len) * half]);
+            right.unshift([points[i][0] + ((by - ay) / len) * half, points[i][1] - ((bx - ax) / len) * half]);
+          }
+          polygon(lctx, left.concat(right));
+        }
+        for (const b of bites) polygon(lctx, b);
+        lctx.restore();
+      };
+      // The wall away from the light is the one that catches it
+      const off = Math.max(1, width * 0.3);
+      lctx.globalAlpha = clamp(Number(params.edgeStrength ?? 0.35), 0, 1);
+      drawAll(params.edgeColor ?? '#ffffff', -lx * off, -ly * off);
+      lctx.globalAlpha = 1;
+      const glow = Number(params.glow ?? 0);
+      if (glow > 0) {
+        // Hot cracks: the light falls on the surface around them
+        lctx.save();
+        lctx.shadowColor = params.glowColor ?? '#ff4a00';
+        for (const blur of [glow, glow * 0.5, glow * 0.2]) {
+          lctx.shadowBlur = blur;
+          drawAll(params.glowColor ?? '#ff4a00', 0, 0);
+        }
+        lctx.restore();
+      }
+      drawAll(params.color ?? '#0a0a0a', 0, 0);
+
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.globalCompositeOperation = 'source-atop';
+      ctx.drawImage(layer, 0, 0);
+      ctx.globalCompositeOperation = 'destination-out';
+      ctx.translate(mask.x, mask.y);
+      ctx.fillStyle = '#000';
+      for (const b of bites) polygon(ctx, b);
+      ctx.restore();
+      return same;
+    }
+  },
+
+  snowCap: {
+    name: 'Snow & Icicles',
+    params: [
+      { key: 'thickness', label: 'Snow Height', type: 'range', min: 0, max: 80, step: 1, default: 22 },
+      { key: 'overlap', label: 'Snow Over The Face', type: 'range', min: 0, max: 1, step: 0.01, default: 0.4 },
+      { key: 'roughness', label: 'Unevenness', type: 'range', min: 0, max: 1, step: 0.01, default: 0.5 },
+      { key: 'color', label: 'Snow Color', type: 'color', default: '#ffffff' },
+      { key: 'shade', label: 'Shadow Color', type: 'color', default: '#8fb4d8' },
+      { key: 'icicles', label: 'Icicles', type: 'range', min: 0, max: 1, step: 0.01, default: 0.4 },
+      { key: 'icicleLength', label: 'Icicle Length', type: 'range', min: 5, max: 150, step: 1, default: 40 },
+      { key: 'seed', label: 'Variation', type: 'range', min: 1, max: 100, step: 1, default: 1 }
+    ],
+    apply: (ctx, canvas, text, x, y, params = {}, abortSignal) => {
+      const same = { canvas, ctx, abortSignal };
+      const mask = readTextMask(ctx, canvas);
+      if (!mask) return same;
+      const { alpha, w, h } = mask;
+      const thick = Number(params.thickness ?? 22);
+      const overlap = Number(params.overlap ?? 0.4);
+      const rough = Number(params.roughness ?? 0.5);
+      const icicles = Number(params.icicles ?? 0.4);
+      const icicleLength = Number(params.icicleLength ?? 40);
+      const seed = params.seed ?? 1;
+      const rand = createSeededRandom(seed) || createSeededRandom(1);
+      const noise = createFractalNoise(seed);
+
+      // Follows the borders that face up (step -1) or down (step 1), column by column
+      const findEdges = (step) => {
+        const open = [], done = [];
+        for (let px = 0; px < w; px++) {
+          const found = [];
+          for (let py = 0; py < h; py++) {
+            if (alpha[py * w + px] < 128) continue;
+            const ny = py + step;
+            if (ny < 0 || ny >= h || alpha[ny * w + px] < 128) found.push(py);
+          }
+          for (let k = open.length - 1; k >= 0; k--) {
+            const chain = open[k], last = chain.ys[chain.ys.length - 1];
+            let best = -1;
+            found.forEach((py, i) => {
+              if (Math.abs(py - last) <= 4 && (best < 0 || Math.abs(py - last) < Math.abs(found[best] - last))) best = i;
+            });
+            if (best < 0) { done.push(chain); open.splice(k, 1); } else chain.ys.push(found.splice(best, 1)[0]);
+          }
+          for (const py of found) open.push({ x: px, ys: [py] });
+        }
+        return done.concat(open).filter((c) => c.ys.length > 10);
+      };
+
+      const pad = Math.ceil(thick * 1.8 + 4);
+      const sw = w + pad * 2, sh = h + pad * 2;
+      const snow = new Uint8Array(sw * sh);
+      if (thick > 0) {
+        for (const chain of findEdges(-1)) {
+          const n = chain.ys.length;
+          const round = Math.min(n / 2, thick * 1.1);
+          const side = Math.min(thick * 0.3, n * 0.12);
+          for (let k = -Math.floor(side); k < n + side; k++) {
+            const i = clamp(k, 0, n - 1);
+            const base = chain.ys[i];
+            const slope = Math.abs(chain.ys[Math.min(n - 1, i + 6)] - chain.ys[Math.max(0, i - 6)]) / 12;
+            const t = clamp((Math.min(k + side, n - 1 + side - k) + 1) / (round + side), 0, 1);
+            const cap = Math.sqrt(1 - (1 - t) * (1 - t)) * clamp(1.25 - slope * 0.55, 0, 1);
+            const bump = 1 + (noise((chain.x + k) / (thick * 1.8), base / 40, 3) - 0.5) * 2 * rough;
+            const drip = 0.5 + noise((chain.x + k) / (thick * 0.8) + 40, base / 40, 2);
+            const up = Math.round(thick * cap * bump * Math.min(1, n / (thick * 2)));
+            const down = Math.round(thick * overlap * cap * drip * 1.6);
+            const col = chain.x + k + pad;
+            if (col < 0 || col >= sw || up + down < 2) continue;
+            for (let py = Math.max(0, base - up + pad); py <= Math.min(sh - 1, base + down + pad); py++) snow[py * sw + col] = 255;
+          }
+        }
+      }
+
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.globalAlpha = 1;
+      if (icicles > 0) {
+        for (const chain of findEdges(1)) {
+          for (let k = 5; k < chain.ys.length - 4; k += 5 + rand() * 9) {
+            if (rand() > icicles) continue;
+            const i = Math.round(k), len = icicleLength * (0.25 + Math.pow(rand(), 1.6));
+            const half = Math.max(1.5, len * (0.07 + rand() * 0.05));
+            const ix = mask.x + chain.x + i, iy = mask.y + chain.ys[i] - 2;
+            const grad = ctx.createLinearGradient(ix - half, 0, ix + half, 0);
+            grad.addColorStop(0, 'rgba(150, 195, 230, 0.75)');
+            grad.addColorStop(0.35, 'rgba(255, 255, 255, 0.95)');
+            grad.addColorStop(0.65, 'rgba(190, 220, 245, 0.6)');
+            grad.addColorStop(1, 'rgba(110, 160, 205, 0.8)');
+            ctx.fillStyle = grad;
+            ctx.beginPath();
+            ctx.moveTo(ix - half, iy);
+            ctx.quadraticCurveTo(ix - half * 0.35, iy + len * 0.45, ix, iy + len);
+            ctx.quadraticCurveTo(ix + half * 0.35, iy + len * 0.45, ix + half, iy);
+            ctx.fill();
+          }
+        }
+      }
+
+      if (thick > 0) {
+        // Soft border, then light it like a pillow
+        const soft = boxBlurMap(boxBlurMap(Float32Array.from(snow), sw, sh, Math.max(1, Math.round(thick * 0.08))), sw, sh, Math.max(1, Math.round(thick * 0.06)));
+        const shape = new Uint8Array(soft.length);
+        for (let i = 0; i < soft.length; i++) shape[i] = clamp((soft[i] - 105) * 6, 0, 255);
+        const raw = insideDistanceMap(shape, sw, sh);
+        const reach = Math.max(3, thick * 0.6);
+        const height = new Float32Array(raw.length);
+        for (let i = 0; i < raw.length; i++) {
+          const t = 1 - Math.min(1, raw[i] / reach);
+          height[i] = shape[i] ? Math.sqrt(1 - t * t) * reach : 0;
+        }
+        const smooth = boxBlurMap(height, sw, sh, Math.max(1, Math.round(thick * 0.1)));
+        const light = hexToRgb(params.color ?? '#ffffff'), dark = hexToRgb(params.shade ?? '#8fb4d8');
+        const layer = createCanvas(sw, sh), lctx = layer.getContext('2d');
+        const img = lctx.createImageData(sw, sh), out = img.data;
+        for (let i = 0, o = 0; i < shape.length; i++, o += 4) {
+          if (!shape[i]) continue;
+          const px = i % sw, py = (i / sw) | 0;
+          const gx = (smooth[i + 1] || 0) - (smooth[i - 1] || 0), gy = (smooth[i + sw] || 0) - (smooth[i - sw] || 0);
+          const grain = (noise(px / 2.2, py / 2.2, 2) - 0.5) * 0.22;
+          const k = clamp(0.72 + gy * 0.42 + gx * 0.14 + grain, 0, 1);
+          out[o] = lerp(dark.r, light.r, k); out[o + 1] = lerp(dark.g, light.g, k); out[o + 2] = lerp(dark.b, light.b, k);
+          out[o + 3] = shape[i];
+        }
+        lctx.putImageData(img, 0, 0);
+        ctx.shadowColor = 'rgba(10, 20, 45, 0.55)';
+        ctx.shadowBlur = thick * 0.35;
+        ctx.shadowOffsetY = thick * 0.15;
+        ctx.drawImage(layer, mask.x - pad, mask.y - pad);
+      }
+      ctx.restore();
+      return same;
+    }
+  },
+
+  stringLights: {
+    name: 'String Lights',
+    params: [
+      { key: 'colors', label: 'Bulbs', type: 'select', options: ['One Color', 'Multicolor'], default: 'One Color' },
+      { key: 'color', label: 'Bulb Color', type: 'color', default: '#ffc65a' },
+      { key: 'count', label: 'Bulbs', type: 'range', min: 3, max: 120, step: 1, default: 34 },
+      { key: 'size', label: 'Bulb Size', type: 'range', min: 1, max: 30, step: 0.5, default: 6 },
+      { key: 'glow', label: 'Glow', type: 'range', min: 0, max: 3, step: 0.05, default: 1 },
+      { key: 'sag', label: 'Wave Height', type: 'range', min: 0, max: 200, step: 1, default: 36 },
+      { key: 'waves', label: 'Waves', type: 'range', min: 1, max: 20, step: 1, default: 6 },
+      { key: 'offsetY', label: 'Offset Y', type: 'range', min: -400, max: 400, step: 1, default: 0 },
+      { key: 'wire', label: 'Wire Color', type: 'color', default: '#1d2a18' },
+      { key: 'seed', label: 'Variation', type: 'range', min: 1, max: 100, step: 1, default: 1 }
+    ],
+    apply: (ctx, canvas, text, x, y, params = {}, abortSignal) => {
+      const same = { canvas, ctx, abortSignal };
+      const mask = readTextMask(ctx, canvas);
+      if (!mask) return same;
+      const count = Math.max(2, Math.round(Number(params.count ?? 34)));
+      const size = Number(params.size ?? 6), glow = Number(params.glow ?? 1);
+      const sag = Number(params.sag ?? 36), waves = Number(params.waves ?? 6);
+      const noise = createFractalNoise(params.seed ?? 1);
+      const palette = params.colors === 'Multicolor' ? ['#ffc65a', '#ff4a3a', '#4adf6a', '#4aa8ff', '#ff7ad0'] : [params.color ?? '#ffc65a'];
+      const midY = mask.y + mask.h / 2 + Number(params.offsetY ?? 0);
+      const at = (t) => [mask.x + t * mask.w, midY + (Math.abs(Math.sin(t * waves * Math.PI)) - 0.5) * sag + (noise(t * waves * 2, 3, 2) - 0.5) * sag];
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.strokeStyle = params.wire ?? '#1d2a18';
+      ctx.lineWidth = Math.max(1, size * 0.3);
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      for (let i = 0; i <= 400; i++) { const [px, py] = at(i / 400); if (i) ctx.lineTo(px, py); else ctx.moveTo(px, py); }
+      ctx.stroke();
+      for (let i = 0; i < count; i++) {
+        const [px, py] = at((i + 0.5) / count);
+        const c = hexToRgb(palette[i % palette.length]);
+        const r = size * (4 + noise(i * 1.7, 9, 1) * 3) * glow;
+        ctx.globalCompositeOperation = 'screen';
+        if (r > 0) {
+          const halo = ctx.createRadialGradient(px, py, 0, px, py, r);
+          halo.addColorStop(0, `rgba(${c.r}, ${c.g}, ${c.b}, 0.85)`);
+          halo.addColorStop(0.3, `rgba(${c.r}, ${c.g}, ${c.b}, 0.28)`);
+          halo.addColorStop(1, `rgba(${c.r}, ${c.g}, ${c.b}, 0)`);
+          ctx.fillStyle = halo;
+          ctx.fillRect(px - r, py - r, r * 2, r * 2);
+        }
+        ctx.globalCompositeOperation = 'source-over';
+        const bulb = ctx.createRadialGradient(px, py, 0, px, py, size * 0.75);
+        bulb.addColorStop(0, '#fffdf0');
+        bulb.addColorStop(0.55, `rgb(${(c.r + 255) >> 1}, ${(c.g + 255) >> 1}, ${(c.b + 255) >> 1})`);
+        bulb.addColorStop(1, `rgb(${c.r}, ${c.g}, ${c.b})`);
+        ctx.fillStyle = bulb;
+        ctx.beginPath();
+        ctx.arc(px, py, size * 0.75, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+      return same;
+    }
+  },
+
+  rivets: {
+    name: 'Nails & Rivets',
+    params: [
+      { key: 'count', label: 'Per Letter', type: 'range', min: 1, max: 20, step: 1, default: 5 },
+      { key: 'size', label: 'Size', type: 'range', min: 2, max: 40, step: 0.5, default: 9 },
+      { key: 'inset', label: 'Distance From Border', type: 'range', min: 1, max: 4, step: 0.1, default: 1.7 },
+      { key: 'color', label: 'Color', type: 'color', default: '#5a5148' },
+      { key: 'angle', label: 'Light From (0 = top)', type: 'range', min: 0, max: 360, step: 1, default: 325 }
+    ],
+    apply: (ctx, canvas, text, x, y, params = {}, abortSignal) => {
+      const same = { canvas, ctx, abortSignal };
+      const mask = readTextMask(ctx, canvas);
+      if (!mask) return same;
+      const { alpha, w, h } = mask;
+      const size = Number(params.size ?? 9), radius = size / 2;
+      const count = Math.round(Number(params.count ?? 5));
+      const inset = Number(params.inset ?? 1.7) * radius + 1;
+      const { r, g, b } = hexToRgb(params.color ?? '#5a5148');
+      const { lx, ly } = lightVector(params.angle ?? 325);
+      const dist = insideDistanceMap(alpha, w, h);
+      const { labels, boxes } = findTextShapes(alpha, w, h, true);
+      const spots = boxes.map(() => []);
+      for (let py = 0; py < h; py += 2) {
+        for (let px = 0; px < w; px += 2) {
+          const i = py * w + px;
+          if (dist[i] >= inset && dist[i] < inset + 3) spots[labels[i]].push([px, py]);
+        }
+      }
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      spots.forEach((list, id) => {
+        if (!list.length || (id === 0 && boxes.length > 1)) return;
+        // Farthest-point picking: starts at the top left and spreads to the ends of the letter
+        const box = boxes[id];
+        const near = list.map(([px, py]) => -(px - box.x0) - (py - box.y0));
+        let next = near.indexOf(near.reduce((a, c) => Math.max(a, c), -Infinity));
+        near.fill(Infinity);
+        for (let n = 0; n < count; n++) {
+          const [px, py] = list[next];
+          let far = -1, farAt = 0;
+          list.forEach(([qx, qy], k) => {
+            near[k] = Math.min(near[k], Math.hypot(qx - px, qy - py));
+            if (near[k] > far) { far = near[k]; farAt = k; }
+          });
+          const cx = mask.x + px, cy = mask.y + py;
+          ctx.fillStyle = 'rgba(0, 0, 0, 0.55)';
+          ctx.beginPath(); ctx.arc(cx - lx * radius * 0.35, cy - ly * radius * 0.35, radius * 1.2, 0, Math.PI * 2); ctx.fill();
+          const grad = ctx.createRadialGradient(cx + lx * radius * 0.45, cy + ly * radius * 0.45, 0, cx, cy, radius);
+          grad.addColorStop(0, `rgb(${Math.min(255, r + 120)}, ${Math.min(255, g + 115)}, ${Math.min(255, b + 105)})`);
+          grad.addColorStop(0.4, `rgb(${r}, ${g}, ${b})`);
+          grad.addColorStop(1, `rgb(${r * 0.25 | 0}, ${g * 0.25 | 0}, ${b * 0.25 | 0})`);
+          ctx.fillStyle = grad;
+          ctx.beginPath(); ctx.arc(cx, cy, radius, 0, Math.PI * 2); ctx.fill();
+          if (far < size * 1.5) break;
+          next = farAt;
+        }
+      });
+      ctx.restore();
+      return same;
+    }
+  },
+
+  halftone: {
+    name: 'Halftone Dots',
+    params: [
+      { key: 'color', label: 'Dot Color', type: 'color', default: '#ff5a1a' },
+      { key: 'spacing', label: 'Spacing', type: 'range', min: 4, max: 60, step: 1, default: 14 },
+      { key: 'size', label: 'Dot Size', type: 'range', min: 0.1, max: 1.5, step: 0.05, default: 0.9 },
+      { key: 'reach', label: 'Reach', type: 'range', min: 0, max: 1, step: 0.01, default: 0.75 },
+      { key: 'from', label: 'Biggest At', type: 'select', options: ['Bottom', 'Top', 'Left', 'Right'], default: 'Bottom' },
+      { key: 'angle', label: 'Pattern Angle', type: 'range', min: 0, max: 90, step: 1, default: 45 },
+      { key: 'opacity', label: 'Opacity', type: 'range', min: 0, max: 1, step: 0.01, default: 0.9 }
+    ],
+    apply: (ctx, canvas, text, x, y, params = {}, abortSignal) => {
+      const same = { canvas, ctx, abortSignal };
+      const mask = readTextMask(ctx, canvas);
+      if (!mask) return same;
+      const step = Math.max(3, Number(params.spacing ?? 14)), size = Number(params.size ?? 0.9);
+      const reach = Math.max(0.01, Number(params.reach ?? 0.75)), from = params.from ?? 'Bottom';
+      const a = (Number(params.angle ?? 45) * Math.PI) / 180, cos = Math.cos(a), sin = Math.sin(a);
+      const cx = mask.x + mask.w / 2, cy = mask.y + mask.h / 2;
+      const n = Math.ceil(Math.hypot(mask.w, mask.h) / 2 / step) + 1;
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.globalCompositeOperation = 'source-atop';
+      ctx.globalAlpha = clamp(Number(params.opacity ?? 0.9), 0, 1);
+      ctx.fillStyle = params.color ?? '#ff5a1a';
+      ctx.beginPath();
+      for (let j = -n; j <= n; j++) {
+        for (let i = -n; i <= n; i++) {
+          const px = cx + (i * cos - j * sin) * step, py = cy + (i * sin + j * cos) * step;
+          const u = (px - mask.x) / mask.w, v = (py - mask.y) / mask.h;
+          if (u < -0.05 || u > 1.05 || v < -0.05 || v > 1.05) continue;
+          const k = from === 'Bottom' ? v : from === 'Top' ? 1 - v : from === 'Left' ? 1 - u : u;
+          const r = (step / 2) * size * clamp((k - 1 + reach) / reach, 0, 1);
+          if (r < 0.4) continue;
+          ctx.moveTo(px + r, py);
+          ctx.arc(px, py, r, 0, Math.PI * 2);
+        }
+      }
+      ctx.fill();
+      ctx.restore();
+      return same;
+    }
+  },
+
+  innerGlow: {
+    name: 'Inner Glow',
+    params: [
+      { key: 'from', label: 'Light From', type: 'select', options: ['Center', 'Border'], default: 'Center' },
+      { key: 'color', label: 'Color', type: 'color', default: '#ff8a1a' },
+      { key: 'core', label: 'Brightest Color', type: 'color', default: '#fff2b0' },
+      { key: 'size', label: 'Size', type: 'range', min: 2, max: 120, step: 1, default: 30 },
+      { key: 'strength', label: 'Strength', type: 'range', min: 0, max: 1, step: 0.01, default: 0.85 },
+      { key: 'flicker', label: 'Unevenness', type: 'range', min: 0, max: 1, step: 0.01, default: 0.3 },
+      { key: 'seed', label: 'Variation', type: 'range', min: 1, max: 100, step: 1, default: 1 }
+    ],
+    apply: (ctx, canvas, text, x, y, params = {}, abortSignal) => {
+      const same = { canvas, ctx, abortSignal };
+      const mask = readTextMask(ctx, canvas);
+      if (!mask) return same;
+      const { alpha, w, h } = mask;
+      const size = Math.max(1, Number(params.size ?? 30)), strength = Number(params.strength ?? 0.85);
+      const flicker = Number(params.flicker ?? 0.3), center = (params.from ?? 'Center') === 'Center';
+      const color = hexToRgb(params.color ?? '#ff8a1a'), core = hexToRgb(params.core ?? '#fff2b0');
+      const noise = createFractalNoise(params.seed ?? 1);
+      const dist = boxBlurMap(insideDistanceMap(alpha, w, h), w, h, 2);
+      const layer = createCanvas(w, h), lctx = layer.getContext('2d');
+      const img = lctx.createImageData(w, h), out = img.data;
+      for (let i = 0, o = 0; i < dist.length; i++, o += 4) {
+        if (!alpha[i]) continue;
+        const wave = 1 + (noise((i % w) / 46, ((i / w) | 0) / 46, 3) - 0.5) * 2 * flicker;
+        const t = clamp((dist[i] / size) * wave, 0, 1);
+        const k = center ? smoothRange(0.1, 1, t) : 1 - smoothRange(0, 0.9, t);
+        const hot = smoothRange(0.55, 1, k);
+        out[o] = lerp(color.r, core.r, hot); out[o + 1] = lerp(color.g, core.g, hot); out[o + 2] = lerp(color.b, core.b, hot);
+        out[o + 3] = alpha[i] * k * strength;
+      }
+      lctx.putImageData(img, 0, 0);
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.globalAlpha = 1;
+      ctx.globalCompositeOperation = 'source-atop';
+      ctx.drawImage(layer, mask.x, mask.y);
+      ctx.restore();
+      return same;
+    }
+  },
+
+  // Theater sign: light bulbs that follow the outline of each letter
+  marqueeBulbs: {
+    name: 'Marquee Bulbs',
+    params: [
+      { key: 'spacing', label: 'Distance Between Bulbs', type: 'range', min: 6, max: 120, step: 1, default: 34 },
+      { key: 'size', label: 'Bulb Size', type: 'range', min: 1, max: 40, step: 0.5, default: 9 },
+      { key: 'inset', label: 'Distance From Border', type: 'range', min: 2, max: 100, step: 0.5, default: 20 },
+      { key: 'color', label: 'Light Color', type: 'color', default: '#ffcf6a' },
+      { key: 'glow', label: 'Glow', type: 'range', min: 0, max: 3, step: 0.05, default: 1 },
+      { key: 'off', label: 'Burnt Out', type: 'range', min: 0, max: 1, step: 0.01, default: 0 },
+      { key: 'seed', label: 'Variation', type: 'range', min: 1, max: 100, step: 1, default: 1 }
+    ],
+    apply: (ctx, canvas, text, x, y, params = {}, abortSignal) => {
+      const same = { canvas, ctx, abortSignal };
+      const mask = readTextMask(ctx, canvas);
+      if (!mask) return same;
+      const { alpha, w, h } = mask;
+      const spacing = Math.max(4, Number(params.spacing ?? 34)), size = Number(params.size ?? 9);
+      const inset = Number(params.inset ?? 20), glow = Number(params.glow ?? 1), off = Number(params.off ?? 0);
+      const c = hexToRgb(params.color ?? '#ffcf6a');
+      const rand = createSeededRandom(params.seed ?? 1) || createSeededRandom(1);
+      const dist = insideDistanceMap(alpha, w, h);
+      const left = new Uint8Array(w * h);
+      for (let i = 0; i < dist.length; i++) if (dist[i] >= inset && dist[i] < inset + 1.5) left[i] = 1;
+
+      // Walks each closed line of pixels in order, then spreads the bulbs evenly along it
+      const bulbs = [];
+      const wipe = (px, py) => {
+        for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+          const qx = px + dx, qy = py + dy;
+          if (qx >= 0 && qy >= 0 && qx < w && qy < h) left[qy * w + qx] = 0;
+        }
+      };
+      const next = (px, py) => {
+        let best = null, bestD = 1e9;
+        for (let dy = -4; dy <= 4; dy++) for (let dx = -4; dx <= 4; dx++) {
+          const qx = px + dx, qy = py + dy, d = dx * dx + dy * dy;
+          if (d < bestD && qx >= 0 && qy >= 0 && qx < w && qy < h && left[qy * w + qx]) { best = [qx, qy]; bestD = d; }
+        }
+        return best;
+      };
+      for (let i = 0; i < left.length; i++) {
+        if (!left[i]) continue;
+        const path = [];
+        for (let p = [i % w, (i / w) | 0]; p; p = next(p[0], p[1])) { path.push(p); wipe(p[0], p[1]); }
+        const along = [0];
+        for (let k = 1; k < path.length; k++) along.push(along[k - 1] + Math.hypot(path[k][0] - path[k - 1][0], path[k][1] - path[k - 1][1]));
+        const total = along[along.length - 1];
+        if (total < spacing * 0.8) continue;
+        const count = Math.max(1, Math.round(total / spacing));
+        for (let n = 0, k = 0; n < count; n++) {
+          while (k < path.length - 1 && along[k] < (n * total) / count) k++;
+          // Two lines that meet do not pile up their bulbs
+          if (!bulbs.some((b) => Math.hypot(b[0] - path[k][0], b[1] - path[k][1]) < spacing * 0.6)) bulbs.push(path[k]);
+        }
+      }
+
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.globalAlpha = 1;
+      const lit = bulbs.map(() => rand() >= off);
+      bulbs.forEach(([bx, by]) => {
+        // Socket
+        const sx = mask.x + bx, sy = mask.y + by;
+        const socket = ctx.createRadialGradient(sx, sy, size * 0.4, sx, sy, size * 1.15);
+        socket.addColorStop(0, 'rgba(20, 8, 4, 0.9)');
+        socket.addColorStop(0.75, 'rgba(20, 8, 4, 0.55)');
+        socket.addColorStop(1, 'rgba(20, 8, 4, 0)');
+        ctx.fillStyle = socket;
+        ctx.fillRect(sx - size * 1.2, sy - size * 1.2, size * 2.4, size * 2.4);
+      });
+      bulbs.forEach(([bx, by], n) => {
+        const sx = mask.x + bx, sy = mask.y + by;
+        if (lit[n] && glow > 0) {
+          const r = size * 3.6 * glow;
+          const halo = ctx.createRadialGradient(sx, sy, 0, sx, sy, r);
+          halo.addColorStop(0, `rgba(${c.r}, ${c.g}, ${c.b}, 0.8)`);
+          halo.addColorStop(0.35, `rgba(${c.r}, ${c.g}, ${c.b}, 0.25)`);
+          halo.addColorStop(1, `rgba(${c.r}, ${c.g}, ${c.b}, 0)`);
+          ctx.globalCompositeOperation = 'screen';
+          ctx.fillStyle = halo;
+          ctx.fillRect(sx - r, sy - r, r * 2, r * 2);
+          ctx.globalCompositeOperation = 'source-over';
+        }
+        const bulb = ctx.createRadialGradient(sx - size * 0.2, sy - size * 0.25, 0, sx, sy, size * 0.8);
+        if (lit[n]) {
+          bulb.addColorStop(0, '#ffffff');
+          bulb.addColorStop(0.5, `rgb(${(c.r + 510) / 3 | 0}, ${(c.g + 510) / 3 | 0}, ${(c.b + 510) / 3 | 0})`);
+          bulb.addColorStop(1, `rgb(${c.r}, ${c.g}, ${c.b})`);
+        } else {
+          bulb.addColorStop(0, '#b8a88c');
+          bulb.addColorStop(1, '#4a3c2c');
+        }
+        ctx.fillStyle = bulb;
+        ctx.beginPath();
+        ctx.arc(sx, sy, size * 0.8, 0, Math.PI * 2);
+        ctx.fill();
+      });
+      ctx.restore();
+      return same;
+    }
+  },
+
+  drips: {
+    name: 'Drips',
+    params: [
+      { key: 'color', label: 'Color', type: 'color', default: '#8a0a0a' },
+      { key: 'coat', label: 'Paint Over The Letters', type: 'range', min: 0, max: 1, step: 0.01, default: 0.35 },
+      { key: 'amount', label: 'Drips', type: 'range', min: 0, max: 1, step: 0.01, default: 0.5 },
+      { key: 'length', label: 'Length', type: 'range', min: 5, max: 400, step: 1, default: 90 },
+      { key: 'width', label: 'Width', type: 'range', min: 2, max: 60, step: 0.5, default: 12 },
+      { key: 'gloss', label: 'Wet Shine', type: 'range', min: 0, max: 1, step: 0.01, default: 0.7 },
+      { key: 'seed', label: 'Variation', type: 'range', min: 1, max: 100, step: 1, default: 1 }
+    ],
+    apply: (ctx, canvas, text, x, y, params = {}, abortSignal) => {
+      const same = { canvas, ctx, abortSignal };
+      const mask = readTextMask(ctx, canvas);
+      if (!mask) return same;
+      const { alpha, w, h } = mask;
+      const coat = Number(params.coat ?? 0.35), amount = Number(params.amount ?? 0.5);
+      const length = Number(params.length ?? 90), width = Number(params.width ?? 12), gloss = Number(params.gloss ?? 0.7);
+      const color = params.color ?? '#8a0a0a', c = hexToRgb(color);
+      const rand = createSeededRandom(params.seed ?? 1) || createSeededRandom(1);
+      const noise = createFractalNoise(params.seed ?? 1);
+      const pad = Math.ceil(length * 1.5 + width);
+      const layer = createCanvas(w, h + pad), lctx = layer.getContext('2d');
+      lctx.fillStyle = color;
+
+      // Runs down from the upper part of the letters, with fingers of different lengths
+      if (coat > 0) {
+        const img = lctx.createImageData(w, h);
+        for (let px = 0; px < w; px++) {
+          const run = coat * h * (0.35 + Math.pow(noise(px / (width * 1.7), 5, 3), 1.5) * 2.1);
+          for (let py = 0; py < h; py++) {
+            const i = py * w + px;
+            if (!alpha[i]) continue;
+            const a = clamp((run - py) / 2, 0, 1);
+            if (a <= 0) break;
+            const o = i * 4;
+            img.data[o] = c.r; img.data[o + 1] = c.g; img.data[o + 2] = c.b; img.data[o + 3] = alpha[i] * a;
+          }
+        }
+        lctx.putImageData(img, 0, 0);
+      }
+
+      // From the lower borders
+      const drop = (dx, dy, len, half) => {
+        lctx.beginPath();
+        lctx.moveTo(dx - half * 2.4, dy - 2);
+        lctx.quadraticCurveTo(dx - half * 0.8, dy + half * 0.6, dx - half * 0.7, dy + Math.min(len * 0.5, half * 4));
+        lctx.lineTo(dx - half * 0.62, dy + len - half);
+        lctx.bezierCurveTo(dx - half * 1.35, dy + len + half * 0.9, dx + half * 1.35, dy + len + half * 0.9, dx + half * 0.62, dy + len - half);
+        lctx.lineTo(dx + half * 0.7, dy + Math.min(len * 0.5, half * 4));
+        lctx.quadraticCurveTo(dx + half * 0.8, dy + half * 0.6, dx + half * 2.4, dy - 2);
+        lctx.closePath();
+        lctx.fill();
+      };
+      for (let px = width; px < w - width && amount > 0; px += width * (1.1 + rand() * 2.2)) {
+        const col = Math.round(px), ends = [];
+        for (let py = 1; py < h; py++) if (alpha[(py - 1) * w + col] >= 128 && (py === h - 1 || alpha[py * w + col] < 128)) ends.push(py);
+        for (const py of ends) {
+          if (rand() > amount) continue;
+          // Not where the border is a tip or a steep side
+          const near = (dx) => { const qx = col + dx; return qx >= 0 && qx < w && alpha[Math.max(0, py - 5) * w + qx] >= 128; };
+          if (!near(-Math.round(width * 0.8)) || !near(Math.round(width * 0.8))) continue;
+          drop(col, py, length * (0.2 + Math.pow(rand(), 1.8) * 1.2), (width / 2) * (0.6 + rand() * 0.6));
+        }
+      }
+
+      if (gloss > 0) {
+        const lw = layer.width, lh = layer.height;
+        const img = lctx.getImageData(0, 0, lw, lh), data = img.data;
+        const shape = new Uint8Array(lw * lh);
+        for (let i = 0; i < shape.length; i++) shape[i] = data[i * 4 + 3];
+        const raw = insideDistanceMap(shape, lw, lh), reach = Math.max(2, width * 0.55);
+        const height = new Float32Array(raw.length);
+        for (let i = 0; i < raw.length; i++) { const t = 1 - Math.min(1, raw[i] / reach); height[i] = shape[i] ? Math.sqrt(1 - t * t) * reach : 0; }
+        const smooth = boxBlurMap(height, lw, lh, 1);
+        for (let i = lw, o = lw * 4; i < shape.length - lw; i++, o += 4) {
+          if (!shape[i]) continue;
+          const light = (smooth[i + 1] - smooth[i - 1]) * 0.55 + (smooth[i + lw] - smooth[i - lw]) * 0.45;
+          const shade = clamp(1 + light * 0.55 * gloss, 0.3, 1.5), spot = 255 * gloss * smoothRange(0.45, 0.95, light) * 0.75;
+          data[o] = clamp(data[o] * shade + spot, 0, 255);
+          data[o + 1] = clamp(data[o + 1] * shade + spot, 0, 255);
+          data[o + 2] = clamp(data[o + 2] * shade + spot, 0, 255);
+        }
+        lctx.putImageData(img, 0, 0);
+      }
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.globalAlpha = 1;
+      ctx.drawImage(layer, mask.x, mask.y);
+      ctx.restore();
+      return same;
+    }
+  },
+
+  neonTube: {
+    name: 'Neon Tube',
+    params: [
+      { key: 'shape', label: 'Shape', type: 'select', options: ['Line', 'Core'], default: 'Line' },
+      { key: 'inset', label: 'Distance From Border', type: 'range', min: 0, max: 80, step: 0.5, default: 14 },
+      { key: 'width', label: 'Line Width', type: 'range', min: 1, max: 40, step: 0.5, default: 5 },
+      { key: 'color', label: 'Color', type: 'color', default: '#22c8ff' },
+      { key: 'core', label: 'Center Color', type: 'color', default: '#eaffff' },
+      { key: 'glow', label: 'Glow Size', type: 'range', min: 0, max: 80, step: 1, default: 14 },
+      { key: 'glowStrength', label: 'Glow', type: 'range', min: 0, max: 2, step: 0.05, default: 1 },
+      { key: 'opacity', label: 'Opacity', type: 'range', min: 0, max: 1, step: 0.01, default: 1 }
+    ],
+    apply: (ctx, canvas, text, x, y, params = {}, abortSignal) => {
+      const same = { canvas, ctx, abortSignal };
+      const mask = readTextMask(ctx, canvas);
+      if (!mask) return same;
+      const { alpha, w, h } = mask;
+      const line = (params.shape ?? 'Line') === 'Line';
+      const inset = Number(params.inset ?? 14), width = Math.max(1, Number(params.width ?? 5));
+      const glow = Number(params.glow ?? 14), glowStrength = Number(params.glowStrength ?? 1);
+      const color = hexToRgb(params.color ?? '#22c8ff'), core = hexToRgb(params.core ?? '#eaffff');
+
+      const raw = insideDistanceMap(alpha, w, h);
+      const even = boxBlurMap(raw, w, h, 1);
+      const tube = createCanvas(canvas.width, canvas.height);
+      const tctx = tube.getContext('2d');
+      const img = tctx.createImageData(w, h);
+      for (let i = 0, o = 0; i < raw.length; i++, o += 4) {
+        if (!alpha[i]) continue;
+        const d = raw[i] > 2.5 ? even[i] : raw[i];
+        // in: distance to the border of the tube, positive inside it
+        const into = line ? width / 2 - Math.abs(d - inset - width / 2) : d - inset;
+        const a = clamp(into + 0.5, 0, 1);
+        if (a <= 0) continue;
+        const k = smoothRange(0, Math.max(1, line ? width * 0.45 : width * 0.8), into);
+        img.data[o] = lerp(color.r, core.r, k);
+        img.data[o + 1] = lerp(color.g, core.g, k);
+        img.data[o + 2] = lerp(color.b, core.b, k);
+        img.data[o + 3] = a * alpha[i];
+      }
+      tctx.putImageData(img, mask.x, mask.y);
+
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      const opacity = clamp(Number(params.opacity ?? 1), 0, 1);
+      if (glow > 0 && glowStrength > 0) {
+        const tint = createCanvas(canvas.width, canvas.height);
+        const gctx = tint.getContext('2d');
+        gctx.drawImage(tube, 0, 0);
+        gctx.globalCompositeOperation = 'source-in';
+        gctx.fillStyle = params.color ?? '#22c8ff';
+        gctx.fillRect(0, 0, tint.width, tint.height);
+        ctx.globalCompositeOperation = 'screen';
+        for (const [size, part] of [[glow * 0.35, 0.9], [glow, 0.8]]) {
+          ctx.filter = `blur(${Math.max(0.5, size)}px)`;
+          for (let left = glowStrength * part; left > 0; left -= 1) {
+            ctx.globalAlpha = Math.min(1, left) * opacity;
+            ctx.drawImage(tint, 0, 0);
+          }
+        }
+        ctx.filter = 'none';
+        ctx.globalCompositeOperation = 'source-over';
+      }
+      ctx.globalAlpha = opacity;
+      ctx.drawImage(tube, 0, 0);
+      ctx.restore();
+      return same;
+    }
+  },
+
+  // Decoration measured from the text itself, so it follows any change of the words, font or size
+  ornament: {
+    name: 'Ornament',
+    params: [
+      { key: 'style', label: 'Style', type: 'select', options: ['Side Lines', 'Flourish', 'Tech Frame', 'Light Streak'], default: 'Side Lines' },
+      { key: 'color', label: 'Color', type: 'color', default: '#ffffff' },
+      { key: 'length', label: 'Length', type: 'range', min: 10, max: 1200, step: 5, default: 120 },
+      { key: 'gap', label: 'Gap', type: 'range', min: 0, max: 200, step: 1, default: 24 },
+      { key: 'thickness', label: 'Thickness', type: 'range', min: 1, max: 20, step: 0.5, default: 3 },
+      { key: 'offsetY', label: 'Offset Y', type: 'range', min: -300, max: 300, step: 1, default: 0 },
+      { key: 'glow', label: 'Glow', type: 'range', min: 0, max: 60, step: 1, default: 0 },
+      { key: 'opacity', label: 'Opacity', type: 'range', min: 0, max: 1, step: 0.01, default: 1 },
+      { key: 'behind', label: 'Behind Text', type: 'checkbox', default: false, className: 'optioncheckbox' }
+    ],
+    apply: (ctx, canvas, text, x, y, params = {}, abortSignal) => {
+      const same = { canvas, ctx, abortSignal };
+      const mask = readTextMask(ctx, canvas);
+      if (!mask) return same;
+      const style = params.style ?? 'Side Lines';
+      const length = Math.max(1, Number(params.length ?? 120));
+      const gap = Math.max(0, Number(params.gap ?? 24));
+      const thick = Math.max(0.5, Number(params.thickness ?? 3));
+      const glow = Math.max(0, Number(params.glow ?? 0));
+      const { r, g, b } = hexToRgb(params.color ?? '#ffffff');
+      const tint = (a) => `rgba(${r}, ${g}, ${b}, ${a})`;
+      const cx = mask.x + mask.w / 2, cy = mask.y + mask.h / 2 + Number(params.offsetY ?? 0);
+
+      const layer = createCanvas(canvas.width, canvas.height);
+      const l = layer.getContext('2d');
+      l.translate(cx, cy);
+      l.lineCap = 'round';
+      l.lineJoin = 'round';
+      const fadeOut = (from, to) => {
+        const grad = l.createLinearGradient(from, 0, to, 0);
+        grad.addColorStop(0, tint(1));
+        grad.addColorStop(1, tint(0));
+        return grad;
+      };
+      const start = mask.w / 2 + gap;
+
+      if (style === 'Light Streak') {
+        const half = mask.w / 2 + length;
+        l.scale(1, Math.max(0.002, thick / half));
+        const grad = l.createRadialGradient(0, 0, 0, 0, 0, half);
+        grad.addColorStop(0, '#ffffff');
+        grad.addColorStop(0.25, tint(0.9));
+        grad.addColorStop(1, tint(0));
+        l.fillStyle = grad;
+        l.fillRect(-half, -half, half * 2, half * 2);
+      } else {
+        for (const side of [-1, 1]) {
+          l.save();
+          l.scale(side, 1);
+          l.lineWidth = thick;
+          l.fillStyle = l.strokeStyle = tint(1);
+          if (style === 'Side Lines') {
+            l.fillStyle = fadeOut(start, start + length);
+            l.beginPath();
+            l.moveTo(start, -thick / 2);
+            l.lineTo(start + length, 0);
+            l.lineTo(start, thick / 2);
+            l.fill();
+          } else if (style === 'Flourish') {
+            // Two tapered leaves that curl around a small tail
+            const s = length;
+            const leaf = (x0, y0, c1x, c1y, c2x, c2y, x1, y1, belly) => {
+              l.beginPath();
+              l.moveTo(x0, y0);
+              l.bezierCurveTo(c1x, c1y, c2x, c2y, x1, y1);
+              l.bezierCurveTo(c2x, c2y + belly, c1x, c1y + belly, x0, y0);
+              l.fill();
+            };
+            leaf(start, s * 0.02, start + s * 0.3, -s * 0.2, start + s * 0.55, s * 0.12, start + s, -s * 0.03, thick * 1.8);
+            leaf(start + s * 0.1, s * 0.07, start + s * 0.35, s * 0.2, start + s * 0.5, s * 0.02, start + s * 0.72, s * 0.1, thick * 1.3);
+            l.beginPath();
+            l.arc(start + s * 0.06, -s * 0.035, s * 0.045, Math.PI * 0.6, Math.PI * 2.1);
+            l.lineWidth = thick * 0.8;
+            l.stroke();
+          } else {
+            // Tech Frame: half of a cut-corner box plus the wing of this side
+            const hh = mask.h / 2 + gap * 0.6, cut = hh * 0.75, edge = mask.w / 2 + gap;
+            l.beginPath();
+            l.moveTo(0, -hh);
+            l.lineTo(edge, -hh);
+            l.lineTo(edge + cut, 0);
+            l.lineTo(edge, hh);
+            l.lineTo(0, hh);
+            l.stroke();
+            l.fillStyle = fadeOut(edge + cut, edge + cut + length);
+            l.fillRect(edge + cut, -thick / 2, length, thick);
+            l.fillStyle = fadeOut(edge + cut * 0.6, edge + cut * 0.6 + length * 0.55);
+            l.fillRect(edge + cut * 0.6, -hh, length * 0.55, thick * 0.7);
+            l.fillRect(edge + cut * 0.6, hh - thick * 0.7, length * 0.55, thick * 0.7);
+          }
+          l.restore();
+        }
+      }
+
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.globalAlpha = clamp(Number(params.opacity ?? 1), 0, 1);
+      if (params.behind) ctx.globalCompositeOperation = 'destination-over';
+      if (glow > 0) {
+        ctx.shadowColor = tint(1);
+        ctx.shadowBlur = glow;
+      }
+      ctx.drawImage(layer, 0, 0);
+      ctx.restore();
+      return same;
     }
   },
 

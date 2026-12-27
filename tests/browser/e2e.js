@@ -183,7 +183,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 
   await step('gallery: renders all cards', async () => {
     await page.click('#openGalleryBtn'); await sleep(1500);
-    return page.evaluate(() => ({ ok: document.querySelectorAll('.gallery-card').length === 11, cards: document.querySelectorAll('.gallery-card').length }));
+    return page.evaluate(async () => { const expected = (await (await fetch('gallery/gallery.json')).json()).length, cards = document.querySelectorAll('.gallery-card').length; return { ok: cards === expected, cards, expected }; });
   });
   await step('gallery: search filters', () => page.evaluate(async () => {
     const i = document.getElementById('gallerySearch'); i.value = 'lego'; i.dispatchEvent(new Event('input'));
